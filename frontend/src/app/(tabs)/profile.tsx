@@ -5,21 +5,19 @@ import { Card } from '@/components/Card';
 import { CardLayout, MaxContentWidth, Palette } from '@/constants/theme';
 import { DisabledAction } from '@/features/profile/DisabledAction';
 import { DisabledSwitchRow } from '@/features/profile/DisabledSwitchRow';
+import { GoalSummary } from '@/features/profile/GoalSummary';
 import { InfoRow } from '@/features/profile/InfoRow';
 import { useProfile } from '@/features/profile/useProfile';
 import { useAuth } from '@/providers/AuthProvider';
 import { supabase } from '@/utils/supabase';
-import { daysUntil, formatCountdown, parseIsoDate } from '@/utils/today';
-import { calculatePace, distanceLabel, formatDuration, formatGermanDate, formatPace } from '@/utils/validation';
 
 /**
  * Profil: Konto, Ziel, Verknüpfungen, Datenschutz.
- * E-Mail und Abmelden sind echt, der Rest kommt vorerst aus useProfile (Mock).
+ * Konto und Ziel sind echte Daten, die Einstellungen vorerst Beispielwerte (siehe useProfile).
  */
 export default function ProfileScreen() {
   const { session } = useAuth();
-  const { goal, settings } = useProfile();
-  const raceDate = parseIsoDate(goal.race_date);
+  const { goalState, settings, reload } = useProfile();
 
   return (
     // Unten kein Safe-Area-Abstand: Die Tab-Leiste liegt darunter und übernimmt den Rand
@@ -36,14 +34,7 @@ export default function ProfileScreen() {
         </Card>
 
         <Card title="Mein Ziel">
-          <InfoRow label="Distanz" value={distanceLabel(goal.distance_m)} />
-          <InfoRow label="Zielzeit" value={formatDuration(goal.target_time_s)} />
-          <InfoRow label="Wettkampf" value={formatGermanDate(raceDate)} />
-          <InfoRow
-            label="Zielpace"
-            value={`${formatPace(calculatePace(goal.distance_m, goal.target_time_s))} min/km`}
-          />
-          <Text style={styles.countdown}>{formatCountdown(daysUntil(raceDate, new Date()))}</Text>
+          <GoalSummary goalState={goalState} onRetry={reload} today={new Date()} />
           <DisabledAction label="Ziel bearbeiten" />
         </Card>
 
@@ -90,7 +81,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   signOutText: { fontSize: 15, fontWeight: '600', color: Palette.teal },
-  countdown: { fontSize: 15, fontWeight: '600', color: Palette.teal },
   divider: { height: 1, backgroundColor: Palette.line },
   disclaimer: { fontSize: 12, lineHeight: 18, color: Palette.textSecondary, textAlign: 'center', marginTop: 8 },
 });
