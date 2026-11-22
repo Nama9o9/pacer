@@ -1,0 +1,10 @@
+{
+  "beschreibung": "Unrealistische Zielzeit: 10 km in 40 Minuten bei 30 Minuten auf 5 km, 10 Wochen Vorbereitung",
+  "input": {
+    "today": "2026-11-22",
+    "goal": { "goalId": "fixture-unrealistic", "distanceM": 10000, "targetTimeS": 2400, "raceDate": "2027-01-31", "feasibility": "unrealistic" },
+    "baseline": { "runsPerWeek": 3, "kmPerWeek": 15, "longestRunKm": 8, "recent5kTimeS": 1800, "runningSinceMonths": 12, "availableDays": [2, 4, 7] },
+    "pains": [],
+    "activities": []
+  }
+}
