@@ -1,4 +1,5 @@
 import { AiError, type AiErrorCode } from '../ai/errors.ts';
+import { CHAT_MAX_MESSAGE_CHARS } from '../chat/limits.ts';
 
 /** Alle Fehlercodes, die eine Edge Function an die App zurückgeben kann */
 export type AppErrorCode =
@@ -15,7 +16,11 @@ export type AppErrorCode =
   /** Wettkampf ist heute oder schon vorbei: kein Plan möglich */
   | 'RACE_TOO_SOON'
   /** Tageslimit für KI-Anfragen erreicht */
-  | 'DAILY_LIMIT_REACHED';
+  | 'DAILY_LIMIT_REACHED'
+  /** Tageslimit für Chat-Nachrichten erreicht */
+  | 'CHAT_LIMIT_REACHED'
+  /** Chat-Nachricht leer oder zu lang */
+  | 'MESSAGE_INVALID';
 
 /** HTTP-Status und verständliche Meldung für die App je Fehlercode */
 export const ERROR_INFO: Record<AppErrorCode, { status: number; message: string }> = {
@@ -34,6 +39,14 @@ export const ERROR_INFO: Record<AppErrorCode, { status: number; message: string 
   DAILY_LIMIT_REACHED: {
     status: 429,
     message: 'Du hast heute schon mehrere Pläne erstellt. Bitte versuch es morgen wieder.',
+  },
+  CHAT_LIMIT_REACHED: {
+    status: 429,
+    message: 'Du hast heute schon viele Nachrichten geschrieben. Morgen ist der Coach wieder für dich da.',
+  },
+  MESSAGE_INVALID: {
+    status: 400,
+    message: `Deine Nachricht ist leer oder zu lang (höchstens ${CHAT_MAX_MESSAGE_CHARS} Zeichen).`,
   },
   AI_TIMEOUT: { status: 504, message: 'Der Coach braucht gerade zu lange. Bitte versuch es gleich noch einmal.' },
   AI_RATE_LIMIT: {
