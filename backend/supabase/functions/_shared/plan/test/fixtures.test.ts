@@ -3,22 +3,25 @@ import { assertEquals } from '@std/assert';
 import { toPromptContext } from '../prompt.ts';
 import { validatePlan } from '../rules.ts';
 import { PLAN_SCHEMA } from '../schema.ts';
-import { FIXTURES, factsFor, makeValidPlan } from './helpers.ts';
+import { computeDistances } from '../distances.ts';
+import { FIXTURES, factsFor, makeGeneratedPlan, makeValidPlan } from './helpers.ts';
 
 // Für jeden Testdatensatz: Fakten berechnen, regelkonformer Plan besteht Schema und alle Regeln
 for (const [name, fixture] of Object.entries(FIXTURES)) {
-  Deno.test(`Fixture ${name}: regelkonformer Plan besteht Schema und alle Prüfregeln`, () => {
+  Deno.test(`Fixture ${name}: regelkonforme KI-Antwort besteht Schema, Berechnung und alle Prüfregeln`, () => {
     const facts = factsFor(fixture);
-    const plan = PLAN_SCHEMA.parse(makeValidPlan(facts));
+    const generated = PLAN_SCHEMA.parse(makeGeneratedPlan(facts));
 
-    assertEquals(validatePlan(plan, facts), []);
+    assertEquals(validatePlan(computeDistances(generated, facts), facts), []);
   });
 }
 
 Deno.test('Fixture Anfänger: nur 2 Trainingstage pro Woche im Kontext', () => {
   const context = toPromptContext(factsFor(FIXTURES.beginner));
 
-  assertEquals(new Set(context.erlaubteTage.map((day) => day.wochentag)), new Set(['Di', 'Sa']));
+  const weekdays = context.wochen.flatMap((week) => week.trainingstage.map((day) => day.wochentag));
+
+  assertEquals(new Set(weekdays), new Set(['Di', 'Sa']));
 });
 
 Deno.test('Fixture Halbmarathon: Wettkampf weit außerhalb, Phasen über 45 Wochen', () => {

@@ -1,6 +1,7 @@
 /**
- * Ablauf der Plangenerierung: Gemini mit Response-Schema → Prüfregeln →
- * bei Verstößen genau ein Retry mit den Verstößen als Feedback.
+ * Ablauf der Plangenerierung: Gemini mit Response-Schema (Entscheidungen) →
+ * Code rechnet die Meter (distances.ts) → Prüfregeln → bei Verstößen genau
+ * ein Retry mit den Verstößen als Feedback.
  *
  * Reine Ablaufsteuerung: Gemini wird übergeben (in Tests gemockt),
  * gespeichert wird woanders.
@@ -9,8 +10,9 @@ import { AiError } from '../ai/errors.ts';
 import type { ChatMessage, GeminiOptions, GeminiResult, TokenUsage } from '../ai/types.ts';
 import { MAX_GENERATIONS, PLAN_TIMEOUT_MS } from './limits.ts';
 import { buildFeedbackMessage, buildPlanUserMessage, PLAN_SYSTEM_INSTRUCTION } from './prompt.ts';
+import { checkWeeks, computeDistances } from './distances.ts';
 import { validatePlan } from './rules.ts';
-import { type GeneratedPlan, PLAN_SCHEMA } from './schema.ts';
+import { type ComputedPlan, type GeneratedPlan, PLAN_SCHEMA } from './schema.ts';
 import type { PlanFacts, ViolationCode } from './types.ts';
 
 /** Kennzahlen für Logs und ai_requests; keine Trainingsdaten */
@@ -26,7 +28,7 @@ export type PlanGenerationStats = {
 };
 
 export type PlanGenerationResult =
-  | { ok: true; plan: GeneratedPlan; stats: PlanGenerationStats }
+  | { ok: true; plan: ComputedPlan; stats: PlanGenerationStats }
   | { ok: false; error: unknown; stats: PlanGenerationStats };
 
 const EMPTY_USAGE: TokenUsage = { promptTokens: 0, outputTokens: 0, thoughtsTokens: 0, totalTokens: 0 };
@@ -78,9 +80,12 @@ export async function generatePlan(
     stats.model = result.model;
 
     // callGemini hat die Antwort schon gegen PLAN_SCHEMA geprüft
-    const plan = result.data as GeneratedPlan;
-    const violations = validatePlan(plan, facts);
-    if (violations.length === 0) {
+    const generated = result.data as GeneratedPlan;
+    // Ohne vollständige Wochen lassen sich keine Meter berechnen
+    const weekViolations = checkWeeks(generated, facts);
+    const plan = weekViolations.length === 0 ? computeDistances(generated, facts) : null;
+    const violations = plan ? validatePlan(plan, facts) : weekViolations;
+    if (plan && violations.length === 0) {
       return { ok: true, plan, stats: finish() };
     }
 
@@ -98,7 +103,7 @@ export async function generatePlan(
 }
 
 /** Plan im Format für den RPC save_generated_plan (Spaltennamen wie in der Datenbank) */
-export function toSavePayload(plan: GeneratedPlan) {
+export function toSavePayload(plan: ComputedPlan) {
   return {
     rationale: plan.begruendung,
     phases: plan.phasen.map((phase) => ({
@@ -111,7 +116,8 @@ export function toSavePayload(plan: GeneratedPlan) {
       session_date: session.datum,
       session_type: session.typ,
       target_distance_m: session.distanzM,
-      target_duration_s: session.dauerS ?? null,
+      // Ab plan-v2 nur Distanz und Pace; die Dauer ergibt sich daraus
+      target_duration_s: null,
       target_pace_min_s_per_km: session.paceMin,
       target_pace_max_s_per_km: session.paceMax,
       description: session.text,

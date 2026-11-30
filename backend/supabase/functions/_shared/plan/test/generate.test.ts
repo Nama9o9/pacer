@@ -4,16 +4,15 @@ import { AiError } from '../../ai/errors.ts';
 import type { GeminiOptions, GeminiResult } from '../../ai/types.ts';
 import { generatePlan, toSavePayload } from '../generate.ts';
 import { PLAN_TIMEOUT_MS } from '../limits.ts';
-import { PLAN_SCHEMA } from '../schema.ts';
 import type { GeneratedPlan } from '../schema.ts';
-import { clonePlan, FIXTURES, factsFor, makeValidPlan } from './helpers.ts';
+import { clonePlan, FIXTURES, factsFor, makeGeneratedPlan, makeValidPlan } from './helpers.ts';
 
 const facts = factsFor(FIXTURES.beginner);
-const validPlan = makeValidPlan(facts);
+const generatedPlan = makeGeneratedPlan(facts);
 
-/** Plan mit einer Session am Montag (kein Trainingstag) */
+/** KI-Antwort mit einer Session am Montag (kein Trainingstag) */
 function invalidPlan(): GeneratedPlan {
-  const plan = clonePlan(validPlan);
+  const plan = clonePlan(generatedPlan);
   plan.sessions[0].datum = '2026-11-23';
   return plan;
 }
@@ -41,13 +40,15 @@ function fakeGemini(...responses: (GeneratedPlan | Error)[]) {
   return { call, calls };
 }
 
-Deno.test('generatePlan: gültig beim ersten Versuch → ein Aufruf mit Schema, Timeout und Modell', async () => {
-  const gemini = fakeGemini(validPlan);
+Deno.test('generatePlan: gültig beim ersten Versuch → Plan mit berechneten Metern', async () => {
+  const gemini = fakeGemini(generatedPlan);
 
   const result = await generatePlan(facts, gemini.call, 'gemini-3.8-flash');
 
   assert(result.ok);
-  assertEquals(result.plan, validPlan);
+  // Alles „halten“, zwei „mittel“-Sessions pro Woche: je 4000 m
+  assertEquals(result.plan.wochenUmfangM, [8000, 8000, 8000, 8000]);
+  assertEquals(result.plan.sessions.map((session) => session.distanzM), [4000, 4000, 4000, 4000, 4000, 4000, 4000, 4000]);
   assertEquals(result.stats.generations, 1);
   assertEquals(result.stats.violationCodes, []);
   assertEquals(gemini.calls.length, 1);
@@ -57,7 +58,7 @@ Deno.test('generatePlan: gültig beim ersten Versuch → ein Aufruf mit Schema, 
 });
 
 Deno.test('generatePlan: erste Antwort verletzt eine Regel, zweite ist gültig → Plan mit Retry', async () => {
-  const gemini = fakeGemini(invalidPlan(), validPlan);
+  const gemini = fakeGemini(invalidPlan(), generatedPlan);
 
   const result = await generatePlan(facts, gemini.call);
 
@@ -73,9 +74,22 @@ Deno.test('generatePlan: erste Antwort verletzt eine Regel, zweite ist gültig �
   assert(retryMessages[2].content.includes('[UNAVAILABLE_DAY]'));
 });
 
+Deno.test('generatePlan: unvollständige Wochen → WEEKS_INVALID, Meter werden nicht berechnet', async () => {
+  const withoutWeek3 = clonePlan(generatedPlan);
+  withoutWeek3.wochen = withoutWeek3.wochen.filter((week) => week.nr !== 3);
+  const gemini = fakeGemini(withoutWeek3, generatedPlan);
+
+  const result = await generatePlan(facts, gemini.call);
+
+  assert(result.ok);
+  assertEquals(result.stats.violationCodes, ['WEEKS_INVALID']);
+  assert(gemini.calls[1].messages[2].content.includes('fehlend: 3'));
+});
+
 Deno.test('generatePlan: zweimal ungültig → AI_INVALID_OUTPUT mit allen Codes', async () => {
   const second = invalidPlan();
-  second.sessions[1].distanzM = 99999; // zusätzlich LONG_RUN und WEEKLY_VOLUME
+  second.sessions[1].typ = 'tempo';
+  second.sessions[1].paceMin = 300; // schneller als erlaubt → PACE_RANGE
   const gemini = fakeGemini(invalidPlan(), second);
 
   const result = await generatePlan(facts, gemini.call);
@@ -84,7 +98,7 @@ Deno.test('generatePlan: zweimal ungültig → AI_INVALID_OUTPUT mit allen Codes
   assertInstanceOf(result.error, AiError);
   assertEquals((result.error as AiError).code, 'AI_INVALID_OUTPUT');
   assertEquals(result.stats.generations, 2);
-  assertEquals(new Set(result.stats.violationCodes), new Set(['UNAVAILABLE_DAY', 'WEEKLY_VOLUME', 'LONG_RUN']));
+  assertEquals(new Set(result.stats.violationCodes), new Set(['UNAVAILABLE_DAY', 'PACE_RANGE']));
   assertEquals(gemini.calls.length, 2);
 });
 
@@ -100,9 +114,8 @@ Deno.test('generatePlan: Gemini-Fehler wird mit Kennzahlen zurückgegeben, nicht
   assertEquals(result.stats.violationCodes, ['UNAVAILABLE_DAY']);
 });
 
-Deno.test('toSavePayload: Spaltennamen wie im RPC save_generated_plan', () => {
-  const plan = PLAN_SCHEMA.parse(validPlan);
-  plan.sessions[0].dauerS = 1800;
+Deno.test('toSavePayload: Spaltennamen wie im RPC save_generated_plan, Distanz vom Code', () => {
+  const plan = makeValidPlan(facts);
 
   const payload = toSavePayload(plan);
 
@@ -116,11 +129,10 @@ Deno.test('toSavePayload: Spaltennamen wie im RPC save_generated_plan', () => {
   assertEquals(payload.sessions[0], {
     session_date: '2026-11-24',
     session_type: 'easy',
-    target_distance_m: plan.sessions[0].distanzM,
-    target_duration_s: 1800,
+    target_distance_m: 4000,
+    target_duration_s: null,
     target_pace_min_s_per_km: 420,
     target_pace_max_s_per_km: 450,
     description: 'Locker laufen',
   });
-  assertEquals(payload.sessions[1].target_duration_s, null);
 });

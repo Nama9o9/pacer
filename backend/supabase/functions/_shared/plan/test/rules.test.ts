@@ -13,12 +13,13 @@ import {
   validatePlan,
   weeklyTotals,
 } from '../rules.ts';
-import type { GeneratedPlan } from '../schema.ts';
+import type { ComputedPlan } from '../schema.ts';
 import type { Violation } from '../types.ts';
 import { clonePlan, FIXTURES, factsFor, makeValidPlan, session } from './helpers.ts';
 
 // Anfänger: Di + Sa, Start Mo 23.11.2026, Fenster bis 20.12.2026, Wettkampf 14.02.2027
 // Basis 8000 m, Long-Run-Grenze 5500 m, 5-km-Pace 390 s/km
+// Die Regeln laufen auf dem berechneten Plan (mit Metern); Tests setzen distanzM direkt.
 const facts = factsFor(FIXTURES.beginner);
 const validPlan = makeValidPlan(facts);
 
@@ -29,7 +30,7 @@ const validRacePlan = makeValidPlan(raceFacts);
 const codes = (violations: Violation[]) => violations.map((violation) => violation.code);
 
 /** Plan mit genau diesen Sessions (Phasen gültig) */
-function withSessions(sessions: GeneratedPlan['sessions']): GeneratedPlan {
+function withSessions(sessions: ComputedPlan['sessions']): ComputedPlan {
   return { ...clonePlan(validPlan), sessions };
 }
 
@@ -168,7 +169,7 @@ Deno.test('checkRace: Wettkampf außerhalb des Fensters ohne race-Session ist g�
 // ---------------------------------------------------------------------
 
 /** Plan mit je zwei Sessions pro Woche (Di + Sa), Wochensummen wie angegeben */
-function planWithWeeklyTotals(totals: number[]): GeneratedPlan {
+function planWithWeeklyTotals(totals: number[]): ComputedPlan {
   const sessions = facts.trainingDays.map((day, index) => {
     const week = Math.floor(index / 2);
     return session(facts, { datum: day.date, distanzM: totals[week] / 2 });
@@ -192,14 +193,24 @@ Deno.test('checkWeeklyVolume: Woche 1 über Basis + 10 % → WEEKLY_VOLUME', () 
   assertEquals(violations[0].message.includes('Woche 1'), true);
 });
 
-Deno.test('checkWeeklyVolume: Sprung nach einer leichten Woche wird an der Basis gemessen', () => {
-  // Woche 1 unter der Basis, Woche 2 darf trotzdem nur bis Basis + 10 % (8800 m)
-  assertEquals(codes(checkWeeklyVolume(planWithWeeklyTotals([4000, 9000, 9000, 9000]), facts)), ['WEEKLY_VOLUME']);
+Deno.test('checkWeeklyVolume: gemessen an der Vorwoche – Sprung nach einer leichten Woche ist ein Verstoß', () => {
+  // Woche 1 mit 4000 m: Woche 2 darf höchstens 4400 m haben
+  const violations = checkWeeklyVolume(planWithWeeklyTotals([4000, 9000, 9900, 9900]), facts);
+  assertEquals(codes(violations), ['WEEKLY_VOLUME']);
+  assertEquals(violations[0].message.includes('Woche 2'), true);
 });
 
-Deno.test('checkWeeklyVolume: Entlastungswoche senkt die Grenze nicht', () => {
-  // Woche 3 ist leichter; Woche 4 bezieht sich auf die stärkste Vorwoche (9680 m)
-  assertEquals(checkWeeklyVolume(planWithWeeklyTotals([8800, 9680, 6000, 10648]), facts), []);
+Deno.test('checkWeeklyVolume: nach einer Entlastungswoche gilt die Entlastungswoche als Bezug', () => {
+  // Woche 3 mit 6000 m: Woche 4 darf höchstens 6600 m haben
+  assertEquals(checkWeeklyVolume(planWithWeeklyTotals([8800, 9680, 6000, 6600]), facts), []);
+  assertEquals(codes(checkWeeklyVolume(planWithWeeklyTotals([8800, 9680, 6000, 6800]), facts)), ['WEEKLY_VOLUME']);
+});
+
+Deno.test('checkWeeklyVolume: eine leere Woche übernimmt den letzten Bezugswert', () => {
+  // Woche 2 ohne Sessions: Woche 3 bezieht sich weiter auf Woche 1 (8800 m, also höchstens 9680 m)
+  const plan = planWithWeeklyTotals([8800, 0, 9680, 9680]);
+  plan.sessions = plan.sessions.filter((item) => item.distanzM > 0);
+  assertEquals(checkWeeklyVolume(plan, facts), []);
 });
 
 // ---------------------------------------------------------------------

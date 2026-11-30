@@ -4,8 +4,9 @@ import halfMarathon from '../fixtures/half-marathon-45-weeks.json' with { type: 
 import kneePain from '../fixtures/knee-pain-6.json' with { type: 'json' };
 import raceSoon from '../fixtures/race-in-3-weeks.json' with { type: 'json' };
 import unrealistic from '../fixtures/unrealistic-target.json' with { type: 'json' };
-import { addDays, buildPlanFacts, daysBetween, planWeekIndex } from '../facts.ts';
-import type { GeneratedPlan, GeneratedSession } from '../schema.ts';
+import { computeDistances } from '../distances.ts';
+import { addDays, buildPlanFacts, daysBetween } from '../facts.ts';
+import type { ComputedPlan, ComputedSession, GeneratedPlan } from '../schema.ts';
 import type { PlanFacts, PlanInput } from '../types.ts';
 
 type Fixture = { beschreibung: string; input: PlanInput };
@@ -23,17 +24,17 @@ export function factsFor(fixture: Fixture): PlanFacts {
 }
 
 /** Kopie, damit Tests den Plan verändern können, ohne andere Tests zu beeinflussen */
-export function clonePlan(plan: GeneratedPlan): GeneratedPlan {
+export function clonePlan<T extends GeneratedPlan>(plan: T): T {
   return structuredClone(plan);
 }
 
 /**
- * Regelkonformer Plan für beliebige Fakten:
+ * Regelkonforme KI-Antwort (Format von Gemini, ohne Meter) für beliebige Fakten:
  * - zwei Phasen (bzw. eine bei sehr kurzer Vorbereitung)
- * - an jedem Trainingstag eine easy-Session; jede Woche zusammen höchstens der Basis-Umfang
+ * - jede Woche „halten“, an jedem Trainingstag eine easy-Session mit Rolle „mittel“
  * - race-Session am Wettkampftag, falls er im Fenster liegt
  */
-export function makeValidPlan(facts: PlanFacts): GeneratedPlan {
+export function makeGeneratedPlan(facts: PlanFacts): GeneratedPlan {
   const totalDays = daysBetween(facts.startDate, facts.raceDate) + 1;
   const phasen = totalDays >= 2
     ? [
@@ -42,44 +43,41 @@ export function makeValidPlan(facts: PlanFacts): GeneratedPlan {
     ]
     : [{ name: 'Wettkampf', fokus: 'Frisch an den Start', start: facts.startDate, ende: facts.raceDate }];
 
-  const daysPerWeek = new Map<number, number>();
-  for (const day of facts.trainingDays) {
-    const week = planWeekIndex(facts.startDate, day.date);
-    daysPerWeek.set(week, (daysPerWeek.get(week) ?? 0) + 1);
-  }
-
-  const sessions: GeneratedSession[] = facts.trainingDays.map((day) => {
-    const count = daysPerWeek.get(planWeekIndex(facts.startDate, day.date)) ?? 1;
-    const distanzM = Math.floor(Math.min(facts.baseWeeklyVolumeM / count, facts.longRunCapM) / 100) * 100;
-    return {
-      datum: day.date,
-      typ: 'easy',
-      distanzM,
-      paceMin: facts.easyFastestSPerKm,
-      paceMax: facts.easyFastestSPerKm + 30,
-      text: 'Locker laufen',
-    };
-  });
+  const sessions: GeneratedPlan['sessions'] = facts.trainingDays.map((day) => ({
+    datum: day.date,
+    typ: 'easy',
+    rolle: 'mittel',
+    paceMin: facts.easyFastestSPerKm,
+    paceMax: facts.easyFastestSPerKm + 30,
+    text: 'Locker laufen',
+  }));
 
   if (facts.raceInWindow) {
     sessions.push({
       datum: facts.raceDate,
       typ: 'race',
-      distanzM: facts.goalDistanceM,
+      rolle: 'lang',
       paceMin: facts.goalPaceSPerKm,
       paceMax: facts.goalPaceSPerKm,
       text: 'Wettkampf',
     });
   }
 
-  return { begruendung: 'Ein ruhiger Einstieg. Viel Erfolg!', phasen, sessions };
+  const wochen = facts.weeks.map((week) => ({ nr: week.nr, entwicklung: 'halten' as const }));
+  return { begruendung: 'Ein ruhiger Einstieg. Viel Erfolg!', phasen, wochen, sessions };
 }
 
-/** Eine Session mit Standardwerten; nur die angegebenen Felder weichen ab */
-export function session(facts: PlanFacts, overrides: Partial<GeneratedSession>): GeneratedSession {
+/** Regelkonformer Plan nach der Berechnung der Meter (darauf laufen die Prüfregeln) */
+export function makeValidPlan(facts: PlanFacts): ComputedPlan {
+  return computeDistances(makeGeneratedPlan(facts), facts);
+}
+
+/** Eine berechnete Session mit Standardwerten; nur die angegebenen Felder weichen ab */
+export function session(facts: PlanFacts, overrides: Partial<ComputedSession>): ComputedSession {
   return {
     datum: facts.trainingDays[0].date,
     typ: 'easy',
+    rolle: 'mittel',
     distanzM: 3000,
     paceMin: facts.easyFastestSPerKm,
     paceMax: facts.easyFastestSPerKm + 30,

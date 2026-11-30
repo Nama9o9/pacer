@@ -45,6 +45,16 @@ export type PlanInput = {
   activities: ActivityMetricsInput[];
 };
 
+/** Eine Planwoche: 7-Tage-Block ab dem Starttag (die letzte kann kürzer sein) */
+export type PlanWeek = {
+  /** 1, 2, 3 … */
+  nr: number;
+  from: IsoDate;
+  to: IsoDate;
+  /** Verfügbare Trainingstage in dieser Woche (ohne Wettkampftag) */
+  trainingDays: TrainingDay[];
+};
+
 /** Ein Tag im Session-Fenster, an dem trainiert werden darf */
 export type TrainingDay = {
   date: IsoDate;
@@ -88,8 +98,8 @@ export type PlanFacts = {
   availableDays: number[];
   /** Verfügbare Trainingstage im Fenster, ohne den Wettkampftag */
   trainingDays: TrainingDay[];
-  /** Obergrenze je Planwoche (7-Tage-Blöcke ab Start), wenn jede Woche voll gesteigert wird */
-  weeklyVolumeCapsM: number[];
+  /** Planwochen im Session-Fenster, fertig mit Datum und Trainingstagen */
+  weeks: PlanWeek[];
   /** Höchste Distanz einer einzelnen Session (außer Wettkampf) */
   longRunCapM: number;
   paceFastestSPerKm: number;
@@ -105,6 +115,7 @@ export type PlanFacts = {
 
 export type ViolationCode =
   | 'INVALID_DATE'
+  | 'WEEKS_INVALID'
   | 'DATE_OUT_OF_RANGE'
   | 'DUPLICATE_DAY'
   | 'UNAVAILABLE_DAY'
