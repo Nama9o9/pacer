@@ -14,6 +14,7 @@
  *   Rolle, der Code rechnet die Meter (distances.ts). Wochen kommen fertig
  *   mit Datum und Trainingstagen, alle Pace-Grenzen stehen im Kontext.
  */
+import { LOCATION_LABELS, WEEKDAY_NAMES } from '../labels.ts';
 import { MAX_WEEKLY_INCREASE, PACE_RANGE_MAX_WIDTH_S, SESSION_ROLE_WEIGHTS, WEEK_PROGRESSIONS } from './limits.ts';
 import type { PlanFacts, Violation } from './types.ts';
 
@@ -52,20 +53,6 @@ Regeln:
 - Ist "ziel.machbarkeit" "unrealistic", sag das in der Begründung freundlich und plane trotzdem sinnvoll für die Distanz.
 - Die Begründung hat 2 bis 3 Sätze auf Deutsch, spricht den Läufer mit Du an und erklärt, warum der Plan so aufgebaut ist.
 - Antworte ausschließlich im vorgegebenen JSON-Format.`;
-
-const WEEKDAY_NAMES = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
-
-const LOCATION_LABELS: Record<string, string> = {
-  knee_left: 'Knie (links)',
-  knee_right: 'Knie (rechts)',
-  shin: 'Schienbein',
-  achilles: 'Achillessehne',
-  calf: 'Wade',
-  foot: 'Fuß',
-  hip: 'Hüfte',
-  back: 'Rücken',
-  other: 'Andere',
-};
 
 /**
  * Kontext für Gemini: nur Trainingsdaten, keine Namen, E-Mails oder IDs.
