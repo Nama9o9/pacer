@@ -2,7 +2,7 @@ import { useCallback, useRef, useState } from 'react';
 
 import { mergeMessages, validateChatMessage, type ChatConversation, type ChatMessage } from '@/utils/chat';
 
-import { loadConversation, loadConversations, loadMessages, sendMessage } from './chatApi';
+import { loadConversation, loadMessages, sendMessage } from './chatApi';
 
 /** Offener Chat: null = neuer Chat, der erst mit der ersten Nachricht entsteht */
 export type OpenConversation = Pick<ChatConversation, 'coach_conversation_id' | 'title'> | null;
@@ -15,20 +15,18 @@ export type ChatState = { kind: 'loading' } | { kind: 'error' } | { kind: 'ready
  * Gespeichert wird nur von der Edge Function; der Hook lädt und zeigt an.
  */
 export function useCoachChat() {
-  const [state, setState] = useState<ChatState>({ kind: 'loading' });
+  // Beim Öffnen der App startet immer ein neuer, leerer Chat; alte gibt es unter „Chats“
+  const [state, setState] = useState<ChatState>({ kind: 'ready' });
   const [conversation, setConversation] = useState<OpenConversation>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   /** Nachricht, die gerade gesendet wird; bis zur Antwort blass sichtbar */
   const [pending, setPending] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  /** Nach dem ersten Laden nicht mehr automatisch den neuesten Chat öffnen */
-  const hasOpenedRef = useRef(false);
   /** Schützt vor veralteten Antworten, wenn während des Ladens ein anderer Chat geöffnet wird */
   const openedIdRef = useRef<string | null>(null);
 
   /** Öffnet einen Chat (oder mit null einen neuen) und lädt seine Nachrichten */
   const openConversation = useCallback(async (next: OpenConversation) => {
-    hasOpenedRef.current = true;
     openedIdRef.current = next?.coach_conversation_id ?? null;
     setConversation(next);
     setMessages([]);
@@ -63,24 +61,21 @@ export function useCoachChat() {
   );
 
   /**
-   * Beim ersten Öffnen des Tabs: den zuletzt genutzten Chat zeigen (oder einen neuen).
-   * Danach lädt ein erneuter Fokus nur die Nachrichten des offenen Chats nach.
+   * Beim erneuten Fokus (z. B. zurück aus der Chat-Liste) den offenen Chat aktualisieren:
+   * neuer Titel nach dem Umbenennen, neue Nachrichten; wurde er gelöscht, startet ein neuer Chat.
    */
   const refresh = useCallback(async () => {
-    if (!hasOpenedRef.current) {
-      try {
-        const [latest] = await loadConversations();
-        if (!hasOpenedRef.current) await openConversation(latest ?? null);
-      } catch {
-        setState({ kind: 'error' });
-      }
-      return;
-    }
     const openId = openedIdRef.current;
     if (!openId) return;
     try {
-      const loaded = await loadMessages(openId);
-      if (openedIdRef.current === openId) setMessages((current) => mergeMessages(current, loaded));
+      const [found, loaded] = await Promise.all([loadConversation(openId), loadMessages(openId)]);
+      if (openedIdRef.current !== openId) return;
+      if (!found) {
+        await openConversation(null);
+        return;
+      }
+      setConversation(found);
+      setMessages((current) => mergeMessages(current, loaded));
     } catch {
       // Beim Nachladen still bleiben: Die angezeigten Nachrichten sind noch gültig
     }

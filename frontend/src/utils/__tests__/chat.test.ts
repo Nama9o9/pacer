@@ -1,4 +1,12 @@
-import { CHAT_MAX_MESSAGE_CHARS, formatMessageTime, mergeMessages, validateChatMessage, type ChatMessage } from '@/utils/chat';
+import {
+  CHAT_MAX_MESSAGE_CHARS,
+  CONVERSATION_TITLE_MAX_CHARS,
+  formatMessageTime,
+  mergeMessages,
+  validateChatMessage,
+  validateConversationTitle,
+  type ChatMessage,
+} from '@/utils/chat';
 
 function message(id: string, createdAt: string, role: ChatMessage['role'] = 'user'): ChatMessage {
   return { coach_message_id: id, role, content: `Text ${id}`, created_at: createdAt };
@@ -48,5 +56,17 @@ describe('formatMessageTime', () => {
 
   it('zeigt ältere Nachrichten mit Wochentag und Datum', () => {
     expect(formatMessageTime(new Date(2026, 10, 24, 7, 0).toISOString(), now)).toBe('Di, 24.11. 07:00');
+  });
+});
+
+describe('validateConversationTitle', () => {
+  it('fasst Leerraum zusammen wie die Datenbank', () => {
+    expect(validateConversationTitle('  Dienstreise   im Dezember ')).toEqual({ ok: true, title: 'Dienstreise im Dezember' });
+  });
+
+  it('lehnt leere und zu lange Titel ab', () => {
+    expect(validateConversationTitle('   ').ok).toBe(false);
+    expect(validateConversationTitle('x'.repeat(CONVERSATION_TITLE_MAX_CHARS)).ok).toBe(true);
+    expect(validateConversationTitle('x'.repeat(CONVERSATION_TITLE_MAX_CHARS + 1)).ok).toBe(false);
   });
 });

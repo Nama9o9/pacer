@@ -28,6 +28,19 @@ export function validateChatMessage(text: string): { ok: true; message: string }
   return { ok: true, message };
 }
 
+/** Höchstlänge eines Chat-Titels, wie im RPC rename_coach_conversation */
+export const CONVERSATION_TITLE_MAX_CHARS = 100;
+
+/** Prüft einen neuen Chat-Titel; Leerraum wird wie in der Datenbank zusammengefasst */
+export function validateConversationTitle(text: string): { ok: true; title: string } | { ok: false; error: string } {
+  const title = text.replace(/\s+/g, ' ').trim();
+  if (title.length === 0) return { ok: false, error: 'Der Titel darf nicht leer sein.' };
+  if (title.length > CONVERSATION_TITLE_MAX_CHARS) {
+    return { ok: false, error: `Der Titel ist zu lang (höchstens ${CONVERSATION_TITLE_MAX_CHARS} Zeichen).` };
+  }
+  return { ok: true, title };
+}
+
 /** Fügt neue Nachrichten hinzu: ohne Doppelte (nach ID), zeitlich sortiert */
 export function mergeMessages(existing: readonly ChatMessage[], added: readonly ChatMessage[]): ChatMessage[] {
   const byId = new Map<string, ChatMessage>();

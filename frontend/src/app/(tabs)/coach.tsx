@@ -21,8 +21,8 @@ import { CHAT_MAX_MESSAGE_CHARS, CHAT_SUGGESTIONS, formatMessageTime, type ChatM
 
 /**
  * Coach-Chat: Gespräch mit dem KI-Coach, mehrere Chats wie in einer Chat-App.
- * Beim Öffnen erscheint der zuletzt genutzte Chat; „Neu“ startet einen leeren,
- * „Chats“ zeigt alle bisherigen. Der Coach kennt in jedem Chat Ziel, Plan und
+ * Beim Öffnen der App startet ein neuer Chat; „Neu“ startet jederzeit einen
+ * leeren, „Chats“ zeigt alle bisherigen (umbenennen, löschen). Der Coach kennt in jedem Chat Ziel, Plan und
  * letzte Läufe (Kontext baut die Edge Function coach-chat).
  */
 export default function CoachScreen() {

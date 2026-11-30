@@ -1,5 +1,6 @@
 import type { ChatConversation, ChatMessage } from '@/utils/chat';
 import { invokeFunction, type ApiFailure } from '@/utils/edgeFunctions';
+import { FUNCTION_NETWORK_ERROR } from '@/utils/plan';
 import { supabase } from '@/utils/supabase';
 
 /** So viele Nachrichten zeigt ein Chat beim Öffnen, so viele Chats die Liste */
@@ -58,4 +59,29 @@ export async function sendMessage(
     messages: ChatMessage[];
   }>('coach-chat', body);
   return result.ok ? { ok: true, ...result.data } : result;
+}
+
+/** Benennt einen Chat um (RPC; die Datenbank prüft, dass er dem User gehört) */
+export async function renameConversation(conversationId: string, title: string): Promise<{ ok: true } | ApiFailure> {
+  try {
+    const { error } = await supabase.rpc('rename_coach_conversation', {
+      p_coach_conversation_id: conversationId,
+      p_title: title,
+    });
+    if (!error) return { ok: true };
+    return { ok: false, code: error.code ?? null, message: 'Der Chat konnte nicht umbenannt werden. Bitte versuch es noch einmal.' };
+  } catch {
+    return { ok: false, code: null, message: FUNCTION_NETWORK_ERROR };
+  }
+}
+
+/** Löscht einen Chat mit allen Nachrichten endgültig (RPC) */
+export async function deleteConversation(conversationId: string): Promise<{ ok: true } | ApiFailure> {
+  try {
+    const { error } = await supabase.rpc('delete_coach_conversation', { p_coach_conversation_id: conversationId });
+    if (!error) return { ok: true };
+    return { ok: false, code: error.code ?? null, message: 'Der Chat konnte nicht gelöscht werden. Bitte versuch es noch einmal.' };
+  } catch {
+    return { ok: false, code: null, message: FUNCTION_NETWORK_ERROR };
+  }
 }
