@@ -23,7 +23,7 @@ import {
 
 /**
  * Screen „Heute“: Ziel, heutiger Tag und Woche auf einen Blick.
- * Zeigt nur vorhandene Daten; der Trainingsplan folgt später.
+ * Mit aktivem Plan zeigt die Karte „Heute“ die geplante Session.
  */
 export default function TodayScreen() {
   const data = useTodayData();
@@ -50,7 +50,7 @@ export default function TodayScreen() {
   }
 
   // Zeitpunkt des Ladens gilt als „jetzt“, damit alle Karten denselben Tag nutzen
-  const { goal, baseline, weekRuns, loadedAt: now, displayName } = data;
+  const { goal, baseline, weekRuns, loadedAt: now, displayName, hasActivePlan, todaySession } = data;
   const todayTotal = sumRuns(runsOnDay(now, weekRuns));
   const runDays = runDaysInWeek(now, weekRuns.map((run) => run.started_at));
 
@@ -68,8 +68,11 @@ export default function TodayScreen() {
         <GoalHeroCard goal={goal} assessment={assessGoal(goal, baseline)} today={now} />
         <TodayCard
           isTrainingDay={isTrainingDay(now, baseline.available_days)}
+          hasActivePlan={hasActivePlan}
+          todaySession={todaySession}
           todayRunSummary={todayTotal && formatRunSummary(todayTotal.distanceM, todayTotal.durationS)}
           onAddRun={() => router.push('/run/new')}
+          onCreatePlan={() => router.push('/plan/create')}
         />
         <WeekStrip
           week={buildWeek(now, baseline.available_days, runDays)}

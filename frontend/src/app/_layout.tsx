@@ -24,7 +24,8 @@ function RootNavigator() {
     <Stack screenOptions={{ headerShown: false }}>
       <Stack.Protected guard={isLoggedIn && hasGoal}>
         <Stack.Screen name="(tabs)" />
-        <Stack.Screen name="plan" />
+        <Stack.Screen name="plan/index" />
+        <Stack.Screen name="plan/create" />
         <Stack.Screen name="run/new" options={{ presentation: 'modal' }} />
         <Stack.Screen name="run/checkin" options={{ presentation: 'modal' }} />
       </Stack.Protected>
