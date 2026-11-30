@@ -15,3 +15,20 @@ export const LOCATION_LABELS: Record<string, string> = {
   back: 'Rücken',
   other: 'Andere',
 };
+
+/** Session-Typen wie im Enum public.session_type, Texte wie im Frontend */
+export const SESSION_TYPE_LABELS: Record<string, string> = {
+  easy: 'Lockerer Lauf',
+  long: 'Langer Lauf',
+  tempo: 'Tempolauf',
+  interval: 'Intervalle',
+  rest: 'Ruhetag',
+  race: 'Wettkampf',
+};
+
+/** Session-Status wie im Enum public.session_status */
+export const SESSION_STATUS_LABELS: Record<string, string> = {
+  planned: 'geplant',
+  completed: 'erledigt',
+  skipped: 'ausgelassen',
+};
