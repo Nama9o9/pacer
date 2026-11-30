@@ -1,15 +1,6 @@
-import { FunctionsFetchError, FunctionsHttpError, FunctionsRelayError } from '@supabase/supabase-js';
-
-import {
-  FUNCTION_ERROR_FALLBACK,
-  FUNCTION_NETWORK_ERROR,
-  functionErrorMessage,
-  toPlanView,
-  type PlanView,
-} from '@/utils/plan';
+import { invokeFunction, type ApiFailure } from '@/utils/edgeFunctions';
+import { FUNCTION_NETWORK_ERROR, toPlanView, type PlanView } from '@/utils/plan';
 import { supabase } from '@/utils/supabase';
-
-export type ApiFailure = { ok: false; code: string | null; message: string };
 
 /**
  * Lädt den neuesten Plan mit diesem Status samt Phasen und Sessions.
@@ -51,31 +42,8 @@ export async function loadPlan(status: 'active' | 'draft'): Promise<PlanView | n
  * aktiv wird er erst mit activatePlan. Fehler kommen als verständliche Meldung zurück.
  */
 export async function generatePlan(): Promise<{ ok: true; planId: string } | ApiFailure> {
-  try {
-    const { data, error } = await supabase.functions.invoke<{ planId: string; rationale: string }>('generate-plan', {
-      body: {},
-    });
-    if (!error && data?.planId) return { ok: true, planId: data.planId };
-    return { ok: false, ...(await describeFunctionError(error)) };
-  } catch (cause) {
-    return { ok: false, ...(await describeFunctionError(cause)) };
-  }
-}
-
-/** Fehler eines Function-Aufrufs → Code und deutsche Meldung */
-async function describeFunctionError(error: unknown): Promise<{ code: string | null; message: string }> {
-  if (error instanceof FunctionsHttpError) {
-    // context ist die Response der Function mit { error: { code, message } }
-    try {
-      return functionErrorMessage(await (error.context as Response).json());
-    } catch {
-      return { code: null, message: FUNCTION_ERROR_FALLBACK };
-    }
-  }
-  if (error instanceof FunctionsFetchError || error instanceof FunctionsRelayError) {
-    return { code: null, message: FUNCTION_NETWORK_ERROR };
-  }
-  return { code: null, message: FUNCTION_ERROR_FALLBACK };
+  const result = await invokeFunction<{ planId: string; rationale: string }>('generate-plan', {});
+  return result.ok ? { ok: true, planId: result.data.planId } : result;
 }
 
 /** Übernimmt einen Entwurf (RPC activate_training_plan); der bisherige Plan wird „superseded“ */
