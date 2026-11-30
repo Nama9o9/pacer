@@ -37,6 +37,7 @@ export const AI_WRITABLE_TABLES = [
   'plan_phases',
   'plan_sessions',
   'coach_messages',
+  'coach_conversations',
   'ai_requests',
 ] as const;
 export type AiWritableTable = (typeof AI_WRITABLE_TABLES)[number];

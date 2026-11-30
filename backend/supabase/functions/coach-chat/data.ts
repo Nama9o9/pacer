@@ -10,8 +10,10 @@ import { loadRecentPains, type PainRow } from '../_shared/supabase/pains.ts';
 export type ChatReader = {
   /** Anzahl der Chat-Aufrufe des Users seit sinceIso (für das Tageslimit) */
   countChatRequestsSince(sinceIso: string): Promise<number>;
-  /** Die letzten limit Nachrichten (neueste zuerst) */
-  loadHistory(limit: number): Promise<StoredMessage[]>;
+  /** Unterhaltung des Users (RLS), null wenn es sie nicht gibt oder sie einem anderen gehört */
+  findConversation(conversationId: string): Promise<{ coach_conversation_id: string; title: string } | null>;
+  /** Die letzten limit Nachrichten einer Unterhaltung (neueste zuerst) */
+  loadHistory(conversationId: string, limit: number): Promise<StoredMessage[]>;
   /** Ziel, Baseline, aktiver Plan, Läufe mit Check-ins und Beschwerden; fehlende Teile sind null bzw. leer */
   loadChatInput(runsSinceIso: string, painSinceIso: string): Promise<Omit<ChatInput, 'today'>>;
 };
@@ -110,10 +112,20 @@ export function createChatReader(supabase: SupabaseClient): ChatReader {
       return result.count ?? 0;
     },
 
-    async loadHistory(limit) {
+    async findConversation(conversationId) {
+      const result = await supabase
+        .from('coach_conversations')
+        .select('coach_conversation_id, title')
+        .eq('coach_conversation_id', conversationId)
+        .maybeSingle();
+      return check(result, 'coach_conversations') as { coach_conversation_id: string; title: string } | null;
+    },
+
+    async loadHistory(conversationId, limit) {
       const result = await supabase
         .from('coach_messages')
         .select('role, content, created_at')
+        .eq('coach_conversation_id', conversationId)
         .order('created_at', { ascending: false })
         .limit(limit);
       return (check(result, 'coach_messages') ?? []) as StoredMessage[];

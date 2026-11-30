@@ -2,9 +2,13 @@
  * coach-chat: Chat mit dem KI-Coach.
  *
  * Ablauf: Login prüfen → Nachricht prüfen → Tageslimit → Kontext und Verlauf
- * mit User-JWT laden → Gemini (Kontext in der System-Instruktion, Verlauf als
- * Gesprächshistorie) → Nachricht des Users und Antwort des Coachs speichern →
- * beide gespeicherten Nachrichten zurückgeben.
+ * der Unterhaltung mit User-JWT laden → Gemini (Kontext in der System-Instruktion,
+ * Verlauf als Gesprächshistorie) → ggf. neue Unterhaltung anlegen → Nachricht
+ * des Users und Antwort des Coachs speichern → Unterhaltung und beide
+ * gespeicherten Nachrichten zurückgeben.
+ *
+ * Ohne conversation_id beginnt eine neue Unterhaltung; sie wird erst nach der
+ * Antwort von Gemini angelegt, damit keine leeren Chats entstehen.
  *
  * Gespeichert wird nur, wenn Gemini geantwortet hat. So enthält der Verlauf
  * nie eine Frage ohne Antwort; die App behält die Nachricht im Eingabefeld.
@@ -20,6 +24,7 @@ import {
   buildChatHistory,
   buildChatSystemInstruction,
   CHAT_DAILY_LIMIT,
+  conversationTitle,
   CHAT_HISTORY_MESSAGES,
   CHAT_MAX_MESSAGE_CHARS,
   CHAT_PAIN_WINDOW_DAYS,
@@ -36,8 +41,8 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 /** Obergrenze der Datenbank für coach_messages.content */
 const MAX_STORED_CHARS = 4000;
 
-/** Request-Body: nur die Nachricht */
-const BODY_SCHEMA = z.object({ message: z.string() }).strict();
+/** Request-Body: die Nachricht und optional die Unterhaltung (ohne: neuer Chat) */
+const BODY_SCHEMA = z.object({ message: z.string(), conversation_id: z.uuid().optional() }).strict();
 
 export type CoachChatDeps = {
   /** Aktuelle Zeit in ms; einzige Zeitquelle der Function */
@@ -49,8 +54,8 @@ export type CoachChatDeps = {
   log: (entry: Record<string, unknown>) => void;
 };
 
-/** Liest und prüft die Nachricht; leer oder zu lang → MESSAGE_INVALID */
-async function readMessage(req: Request): Promise<string> {
+/** Liest und prüft den Body; leere oder zu lange Nachricht → MESSAGE_INVALID */
+async function readBody(req: Request): Promise<{ message: string; conversationId: string | null }> {
   let json: unknown;
   try {
     json = await req.json();
@@ -58,12 +63,14 @@ async function readMessage(req: Request): Promise<string> {
     throw new HttpError('BAD_REQUEST', 'Body ist kein JSON.');
   }
   const result = BODY_SCHEMA.safeParse(json);
-  if (!result.success) throw new HttpError('BAD_REQUEST', 'Body darf nur message (Text) enthalten.');
+  if (!result.success) {
+    throw new HttpError('BAD_REQUEST', 'Body darf nur message (Text) und conversation_id (UUID) enthalten.');
+  }
   const message = result.data.message.trim();
   if (message.length === 0 || message.length > CHAT_MAX_MESSAGE_CHARS) {
     throw new HttpError('MESSAGE_INVALID', `Nachricht mit ${message.length} Zeichen.`);
   }
-  return message;
+  return { message, conversationId: result.data.conversation_id ?? null };
 }
 
 function errorCodeOf(error: unknown): string {
@@ -100,7 +107,7 @@ export function createCoachChatHandler(deps: CoachChatDeps): (req: Request) => P
       if (req.method !== 'POST') throw new HttpError('METHOD_NOT_ALLOWED');
 
       const { userId, supabase } = await deps.authenticate(req);
-      const message = await readMessage(req);
+      const { message, conversationId } = await readBody(req);
       const requestMs = deps.now();
       const today = localDateOf(new Date(requestMs).toISOString(), DEFAULT_TIME_ZONE);
       const reader = deps.createReader(supabase);
@@ -109,12 +116,16 @@ export function createCoachChatHandler(deps: CoachChatDeps): (req: Request) => P
       const recent = await reader.countChatRequestsSince(new Date(requestMs - DAY_MS).toISOString());
       if (recent >= CHAT_DAILY_LIMIT) throw new HttpError('CHAT_LIMIT_REACHED', `${recent} Nachrichten in 24 h.`);
 
+      // Bestehende Unterhaltung: muss dem User gehören (RLS), sonst CONVERSATION_NOT_FOUND
+      const existing = conversationId ? await reader.findConversation(conversationId) : null;
+      if (conversationId && !existing) throw new HttpError('CONVERSATION_NOT_FOUND');
+
       const [input, stored] = await Promise.all([
         reader.loadChatInput(
           new Date(requestMs - CHAT_RECENT_RUN_DAYS * DAY_MS).toISOString(),
           new Date(requestMs - CHAT_PAIN_WINDOW_DAYS * DAY_MS).toISOString(),
         ),
-        reader.loadHistory(CHAT_HISTORY_MESSAGES),
+        existing ? reader.loadHistory(existing.coach_conversation_id, CHAT_HISTORY_MESSAGES) : Promise.resolve([]),
       ]);
 
       const writer = deps.createWriter(userId);
@@ -131,15 +142,20 @@ export function createCoachChatHandler(deps: CoachChatDeps): (req: Request) => P
           throw new AiError('AI_INVALID_OUTPUT', `Antwort mit ${reply.length} Zeichen ist zu lang.`);
         }
 
+        // Neuer Chat: erst jetzt anlegen, Titel aus der ersten Frage
+        const conversation = existing ?? await createConversation(writer, message, requestMs);
+
         // Eigene Zeitstempel, damit die Reihenfolge Frage → Antwort eindeutig ist
         const answeredMs = Math.max(deps.now(), requestMs + 1);
+        const conversationColumn = { coach_conversation_id: conversation.coach_conversation_id };
         const saved = await writer.insert('coach_messages', [
-          { role: 'user', content: message, created_at: new Date(requestMs).toISOString() },
-          { role: 'assistant', content: reply, created_at: new Date(answeredMs).toISOString() },
+          { ...conversationColumn, role: 'user', content: message, created_at: new Date(requestMs).toISOString() },
+          { ...conversationColumn, role: 'assistant', content: reply, created_at: new Date(answeredMs).toISOString() },
         ]);
 
         await logRequest(deps, writer, result, null);
         return jsonResponse({
+          conversation,
           messages: saved.map((row) => ({
             coach_message_id: row.coach_message_id,
             role: row.role,
@@ -155,6 +171,15 @@ export function createCoachChatHandler(deps: CoachChatDeps): (req: Request) => P
       return errorResponse(error);
     }
   };
+}
+
+/** Legt eine neue Unterhaltung an (Secret Key über den Writer) */
+async function createConversation(writer: AiWriter, firstMessage: string, requestMs: number) {
+  const iso = new Date(requestMs).toISOString();
+  const [row] = await writer.insert('coach_conversations', [
+    { title: conversationTitle(firstMessage), created_at: iso, last_message_at: iso },
+  ]);
+  return { coach_conversation_id: row.coach_conversation_id as string, title: row.title as string };
 }
 
 /**

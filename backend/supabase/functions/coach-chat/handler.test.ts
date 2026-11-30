@@ -37,9 +37,15 @@ function geminiResult(text: string): GeminiResult {
   };
 }
 
-type Setup = { reply?: string | Error; recentRequests?: number };
+const CONVERSATION_ID = '20000000-0000-4000-8000-000000000001';
+const CONVERSATION = { coach_conversation_id: CONVERSATION_ID, title: 'Danke für den Plan' };
 
-function setup({ reply = 'Dein Lauf am Dienstag lag genau im Plan. Weiter so!', recentRequests = 0 }: Setup = {}) {
+type Setup = { reply?: string | Error; recentRequests?: number; conversation?: typeof CONVERSATION | null };
+
+function setup(
+  { reply = 'Dein Lauf am Dienstag lag genau im Plan. Weiter so!', recentRequests = 0, conversation = CONVERSATION }:
+    Setup = {},
+) {
   const geminiCalls: GeminiOptions[] = [];
   const inserts: { table: string; rows: Record<string, unknown>[] }[] = [];
   const logs: Record<string, unknown>[] = [];
@@ -51,8 +57,12 @@ function setup({ reply = 'Dein Lauf am Dienstag lag genau im Plan. Weiter so!', 
       readerCalls.push(['count', sinceIso]);
       return Promise.resolve(recentRequests);
     },
-    loadHistory: (limit) => {
-      readerCalls.push(['history', limit]);
+    findConversation: (id) => {
+      readerCalls.push(['conversation', id]);
+      return Promise.resolve(conversation && id === conversation.coach_conversation_id ? { ...conversation } : null);
+    },
+    loadHistory: (id, limit) => {
+      readerCalls.push(['history', id, limit]);
       return Promise.resolve(structuredClone(HISTORY));
     },
     loadChatInput: (...args) => {
@@ -64,7 +74,8 @@ function setup({ reply = 'Dein Lauf am Dienstag lag genau im Plan. Weiter so!', 
     insert: (table, rows) => {
       inserts.push({ table, rows });
       // Wie die Datenbank: gespeicherte Zeilen mit ID zurückgeben
-      return Promise.resolve(rows.map((row, index) => ({ coach_message_id: `m${index + 1}`, ...row })));
+      const idColumn = table === 'coach_conversations' ? 'coach_conversation_id' : 'coach_message_id';
+      return Promise.resolve(rows.map((row, index) => ({ [idColumn]: `${table}-${index + 1}`, ...row })));
     },
     saveGeneratedPlan: () => Promise.reject(new Error('nicht erwartet')),
   };
@@ -100,29 +111,79 @@ const requestRowsOf = (inserts: { table: string; rows: Record<string, unknown>[]
 // Erfolg
 // ---------------------------------------------------------------------
 
-Deno.test('coach-chat: Antwort des Coachs, beide Nachrichten in zeitlicher Reihenfolge gespeichert', async () => {
+Deno.test('coach-chat: bestehender Chat – Antwort, beide Nachrichten in zeitlicher Reihenfolge in diesem Chat', async () => {
   const { handler, inserts } = setup();
 
-  const response = await handler(post({ message: '  Wie lief mein Lauf gestern?  ' }));
+  const response = await handler(post({ message: '  Wie lief mein Lauf gestern?  ', conversation_id: CONVERSATION_ID }));
 
   assertEquals(response.status, 200);
   const body = await response.json();
+  assertEquals(body.conversation, CONVERSATION);
   assertEquals(body.messages, [
-    { coach_message_id: 'm1', role: 'user', content: 'Wie lief mein Lauf gestern?', created_at: '2026-11-25T10:00:00.000Z' },
     {
-      coach_message_id: 'm2',
+      coach_message_id: 'coach_messages-1',
+      role: 'user',
+      content: 'Wie lief mein Lauf gestern?',
+      created_at: '2026-11-25T10:00:00.000Z',
+    },
+    {
+      coach_message_id: 'coach_messages-2',
       role: 'assistant',
       content: 'Dein Lauf am Dienstag lag genau im Plan. Weiter so!',
       created_at: '2026-11-25T10:00:02.500Z',
     },
   ]);
   assertEquals(messagesOf(inserts).length, 1, 'beide Nachrichten in einem Insert');
+  assertEquals(messagesOf(inserts)[0].rows.map((row) => row.coach_conversation_id), [CONVERSATION_ID, CONVERSATION_ID]);
+  assertEquals(inserts.filter((insert) => insert.table === 'coach_conversations'), [], 'kein neuer Chat');
+});
+
+Deno.test('coach-chat: ohne conversation_id → neuer Chat mit Titel aus der Frage, ohne alten Verlauf', async () => {
+  const { handler, inserts, geminiCalls, readerCalls } = setup();
+
+  const response = await handler(post({ message: 'Wie bereite ich mich auf den langen Lauf vor?' }));
+
+  assertEquals(response.status, 200);
+  const body = await response.json();
+  assertEquals(body.conversation, {
+    coach_conversation_id: 'coach_conversations-1',
+    title: 'Wie bereite ich mich auf den langen Lauf vor?',
+  });
+  const created = inserts.find((insert) => insert.table === 'coach_conversations');
+  assertEquals(created?.rows, [{
+    title: 'Wie bereite ich mich auf den langen Lauf vor?',
+    created_at: '2026-11-25T10:00:00.000Z',
+    last_message_at: '2026-11-25T10:00:00.000Z',
+  }]);
+  assertEquals(messagesOf(inserts)[0].rows[0].coach_conversation_id, 'coach_conversations-1');
+  // Neuer Chat: Gemini bekommt nur die neue Frage, kein Verlauf wird geladen
+  assertEquals(geminiCalls[0].messages, [{ role: 'user', content: 'Wie bereite ich mich auf den langen Lauf vor?' }]);
+  assertFalse(readerCalls.some((entry) => entry[0] === 'history'));
+});
+
+Deno.test('coach-chat: fremder oder gelöschter Chat → CONVERSATION_NOT_FOUND, Gemini wird nicht aufgerufen', async () => {
+  const { handler, geminiCalls } = setup({ conversation: null });
+
+  const response = await handler(post({ message: 'Hallo', conversation_id: CONVERSATION_ID }));
+
+  assertEquals(response.status, 404);
+  assertEquals((await response.json()).error.code, 'CONVERSATION_NOT_FOUND');
+  assertEquals(geminiCalls.length, 0);
+});
+
+Deno.test('coach-chat: Gemini-Fehler im neuen Chat → kein leerer Chat wird angelegt', async () => {
+  const { handler, inserts } = setup({ reply: new AiError('AI_TIMEOUT', 'zu langsam') });
+
+  const response = await handler(post({ message: 'Hallo' }));
+
+  assertEquals(response.status, 504);
+  assertEquals(inserts.filter((insert) => insert.table !== 'ai_requests'), []);
 });
 
 Deno.test('coach-chat: Gemini bekommt Kontext in der System-Instruktion und den Verlauf in Reihenfolge', async () => {
   const { handler, geminiCalls, readerCalls } = setup();
 
-  await (await handler(post({ message: 'Wie lief mein Lauf gestern?' }))).body?.cancel();
+  await (await handler(post({ message: 'Wie lief mein Lauf gestern?', conversation_id: CONVERSATION_ID }))).body?.cancel();
 
   const call = geminiCalls[0];
   assertEquals(call.label, 'coach-chat');
@@ -134,8 +195,9 @@ Deno.test('coach-chat: Gemini bekommt Kontext in der System-Instruktion und den 
     { role: 'assistant', content: 'Gern geschehen!' },
     { role: 'user', content: 'Wie lief mein Lauf gestern?' },
   ]);
-  // Läufe und Beschwerden der letzten 14 Tage
+  // Läufe und Beschwerden der letzten 14 Tage, Verlauf nur aus diesem Chat
   assert(readerCalls.some((entry) => entry[0] === 'input' && entry[1] === '2026-11-11T10:00:00.000Z'));
+  assert(readerCalls.some((entry) => entry[0] === 'history' && entry[1] === CONVERSATION_ID && entry[2] === 20));
 });
 
 Deno.test('coach-chat: Aufruf wird in ai_requests protokolliert (ohne Nachrichtentext)', async () => {
@@ -209,7 +271,7 @@ Deno.test('coach-chat: leere oder zu lange Nachricht → MESSAGE_INVALID', async
 Deno.test('coach-chat: weitere Felder oder kein JSON → BAD_REQUEST', async () => {
   const { handler } = setup();
 
-  for (const body of [{ message: 'Hallo', role: 'assistant' }, 'kein json']) {
+  for (const body of [{ message: 'Hallo', role: 'assistant' }, { message: 'Hallo', conversation_id: 'abc' }, 'kein json']) {
     const response = await handler(post(body));
     assertEquals(response.status, 400);
     assertEquals((await response.json()).error.code, 'BAD_REQUEST');

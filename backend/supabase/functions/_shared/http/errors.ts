@@ -20,7 +20,9 @@ export type AppErrorCode =
   /** Tageslimit für Chat-Nachrichten erreicht */
   | 'CHAT_LIMIT_REACHED'
   /** Chat-Nachricht leer oder zu lang */
-  | 'MESSAGE_INVALID';
+  | 'MESSAGE_INVALID'
+  /** Unterhaltung gibt es nicht (oder sie gehört einem anderen User) */
+  | 'CONVERSATION_NOT_FOUND';
 
 /** HTTP-Status und verständliche Meldung für die App je Fehlercode */
 export const ERROR_INFO: Record<AppErrorCode, { status: number; message: string }> = {
@@ -43,6 +45,10 @@ export const ERROR_INFO: Record<AppErrorCode, { status: number; message: string 
   CHAT_LIMIT_REACHED: {
     status: 429,
     message: 'Du hast heute schon viele Nachrichten geschrieben. Morgen ist der Coach wieder für dich da.',
+  },
+  CONVERSATION_NOT_FOUND: {
+    status: 404,
+    message: 'Diesen Chat gibt es nicht mehr. Starte einfach einen neuen.',
   },
   MESSAGE_INVALID: {
     status: 400,

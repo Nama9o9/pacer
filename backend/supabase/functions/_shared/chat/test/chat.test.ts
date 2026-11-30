@@ -1,6 +1,7 @@
 import { assert, assertEquals, assertFalse } from '@std/assert';
 
 import { buildChatContext, currentPlanWeek, paceOffsetFromRange } from '../context.ts';
+import { conversationTitle } from '../conversation.ts';
 import { formatDistanceDiff, formatDuration, formatKm, formatPace, formatPaceOffset } from '../format.ts';
 import { buildChatHistory, type StoredMessage } from '../history.ts';
 import { CHAT_HISTORY_MESSAGES } from '../limits.ts';
@@ -204,4 +205,14 @@ Deno.test('Prompt: Pflichtregeln enthalten, Kontext ohne IDs angehängt', () => 
   const instruction = buildChatSystemInstruction(buildChatContext(INPUT));
   assert(instruction.includes('"istUmfangBisHeute": "4,3 km"'));
   assertFalse(/[0-9a-f]{8}-[0-9a-f]{4}-/.test(instruction), 'keine UUIDs im Prompt');
+});
+
+Deno.test('conversationTitle: kurze Frage bleibt, lange wird an einer Wortgrenze gekürzt', () => {
+  assertEquals(conversationTitle('  Wie lief   meine Woche?  '), 'Wie lief meine Woche?');
+  assertEquals(
+    conversationTitle('Ich bin nächste Woche auf Dienstreise und kann nur zweimal laufen, was soll ich tun?'),
+    'Ich bin nächste Woche auf Dienstreise und kann nur zweimal…',
+  );
+  // Ohne Leerzeichen wird hart abgeschnitten
+  assertEquals(conversationTitle('x'.repeat(80)), `${'x'.repeat(60)}…`);
 });
