@@ -8,6 +8,7 @@
  * Meldungen gehen beim Retry als Feedback an Gemini, deshalb sind sie
  * konkret und auf Deutsch. Grenzwerte stehen in limits.ts.
  */
+import { WEEKDAY_NAMES } from '../labels.ts';
 import { MetricsInputError } from '../metrics/errors.ts';
 import { toDayNumber } from '../metrics/dates.ts';
 import type { IsoDate } from '../metrics/types.ts';
@@ -16,8 +17,6 @@ import { addDays, daysBetween, isoWeekdayOf, planWeekIndex } from './facts.ts';
 import { MAX_WEEKLY_INCREASE, PACE_RANGE_MAX_WIDTH_S } from './limits.ts';
 import type { ComputedPlan, ComputedSession } from './schema.ts';
 import type { PlanFacts, Violation } from './types.ts';
-
-const WEEKDAY_NAMES = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
 
 /** Tagesnummer oder null, wenn das Datum ungültig ist (z. B. 2026-02-30) */
 function dayOrNull(date: IsoDate): number | null {

@@ -426,3 +426,9 @@ entrypoint = "./functions/ai-ping/index.ts"
 enabled = true
 verify_jwt = true
 entrypoint = "./functions/generate-plan/index.ts"
+
+# Coach-Chat mit KI; nur mit gültigem JWT erreichbar
+[functions.coach-chat]
+enabled = true
+verify_jwt = true
+entrypoint = "./functions/coach-chat/index.ts"

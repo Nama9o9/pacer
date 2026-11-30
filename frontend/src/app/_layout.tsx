@@ -26,6 +26,7 @@ function RootNavigator() {
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="plan/index" />
         <Stack.Screen name="plan/create" />
+        <Stack.Screen name="chats" />
         <Stack.Screen name="run/new" options={{ presentation: 'modal' }} />
         <Stack.Screen name="run/checkin" options={{ presentation: 'modal' }} />
       </Stack.Protected>
