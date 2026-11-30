@@ -1,0 +1,10 @@
+{
+  "beschreibung": "Anfänger:in, 2 Trainingstage pro Woche (Di, Sa), 10 km in 12 Wochen, ohne Beschwerden",
+  "input": {
+    "today": "2026-11-22",
+    "goal": { "goalId": "fixture-beginner", "distanceM": 10000, "targetTimeS": 4200, "raceDate": "2027-02-14", "feasibility": "realistic" },
+    "baseline": { "runsPerWeek": 2, "kmPerWeek": 8, "longestRunKm": 5, "recent5kTimeS": 1950, "runningSinceMonths": 4, "availableDays": [2, 6] },
+    "pains": [],
+    "activities": []
+  }
+}

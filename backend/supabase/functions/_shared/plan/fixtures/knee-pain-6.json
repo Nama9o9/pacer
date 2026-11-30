@@ -1,0 +1,10 @@
+{
+  "beschreibung": "10 km in 16 Wochen, beim Onboarding Schmerz 6/10 im rechten Knie: in den ersten 2 Wochen keine tempo- oder interval-Sessions",
+  "input": {
+    "today": "2026-11-22",
+    "goal": { "goalId": "fixture-knee-pain", "distanceM": 10000, "targetTimeS": 3600, "raceDate": "2027-03-14", "feasibility": "realistic" },
+    "baseline": { "runsPerWeek": 3, "kmPerWeek": 20, "longestRunKm": 10, "recent5kTimeS": 1740, "runningSinceMonths": 24, "availableDays": [1, 3, 6] },
+    "pains": [{ "location": "knee_right", "level": 6, "source": "onboarding" }],
+    "activities": []
+  }
+}

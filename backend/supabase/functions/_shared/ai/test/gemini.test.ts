@@ -125,6 +125,17 @@ Deno.test('callGemini: GEMINI_MODEL überschreibt das Standardmodell', async () 
   assert(requests[0].url.includes('/models/gemini-3.8-flash:generateContent'));
 });
 
+Deno.test('callGemini: options.model hat Vorrang vor GEMINI_MODEL', async () => {
+  const { deps, requests } = createDeps(
+    sequence(() => jsonResponse(200, geminiBody('{"ok":true,"message":"x"}'))),
+    { GEMINI_API_KEY: API_KEY, GEMINI_MODEL: 'gemini-3.8-flash' },
+  );
+
+  await callGemini({ ...OPTIONS, model: 'gemini-4-hydrogen' }, deps);
+
+  assert(requests[0].url.includes('/models/gemini-4-hydrogen:generateContent'));
+});
+
 Deno.test('callGemini: Denk-Teile gehören nicht zum Text', async () => {
   const body = geminiBody('');
   body.candidates[0].content.parts = [

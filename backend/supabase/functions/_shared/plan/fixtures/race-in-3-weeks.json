@@ -1,0 +1,10 @@
+{
+  "beschreibung": "Wettkampf (5 km) in 3 Wochen am Sonntag, erfahren, 4 Trainingstage (Di, Do, Sa, So); der Wettkampftag liegt im 4-Wochen-Fenster",
+  "input": {
+    "today": "2026-11-22",
+    "goal": { "goalId": "fixture-race-soon", "distanceM": 5000, "targetTimeS": 1500, "raceDate": "2026-12-13", "feasibility": "ambitious" },
+    "baseline": { "runsPerWeek": 4, "kmPerWeek": 25, "longestRunKm": 10, "recent5kTimeS": 1560, "runningSinceMonths": 36, "availableDays": [2, 4, 6, 7] },
+    "pains": [],
+    "activities": []
+  }
+}

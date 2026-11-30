@@ -87,7 +87,7 @@ export async function callGemini(
   let attempts = 0;
 
   try {
-    const config = readGeminiConfig(deps.getEnv);
+    const config = readGeminiConfig(deps.getEnv, options.model);
     model = config.model;
     const url = generateContentUrl(config.model);
     const requestBody = JSON.stringify(buildRequestBody(options));

@@ -9,7 +9,13 @@ export type AppErrorCode =
   /** Request-Body fehlt oder ist ungültig */
   | 'BAD_REQUEST'
   /** Unerwarteter Fehler, z. B. Datenbank oder fehlende Server-Konfiguration */
-  | 'INTERNAL';
+  | 'INTERNAL'
+  /** Kein aktives Ziel oder keine Laufbasis (Onboarding nicht abgeschlossen) */
+  | 'GOAL_NOT_FOUND'
+  /** Wettkampf ist heute oder schon vorbei: kein Plan möglich */
+  | 'RACE_TOO_SOON'
+  /** Tageslimit für KI-Anfragen erreicht */
+  | 'DAILY_LIMIT_REACHED';
 
 /** HTTP-Status und verständliche Meldung für die App je Fehlercode */
 export const ERROR_INFO: Record<AppErrorCode, { status: number; message: string }> = {
@@ -17,6 +23,18 @@ export const ERROR_INFO: Record<AppErrorCode, { status: number; message: string 
   METHOD_NOT_ALLOWED: { status: 405, message: 'Diese Anfrage wird nicht unterstützt.' },
   BAD_REQUEST: { status: 400, message: 'Die Anfrage war unvollständig oder ungültig.' },
   INTERNAL: { status: 500, message: 'Da ist etwas schiefgelaufen. Bitte versuch es später noch einmal.' },
+  GOAL_NOT_FOUND: {
+    status: 404,
+    message: 'Wir haben kein aktives Ziel gefunden. Bitte schließ zuerst das Onboarding ab.',
+  },
+  RACE_TOO_SOON: {
+    status: 422,
+    message: 'Dein Wettkampf ist heute oder schon vorbei. Leg ein neues Ziel an, um einen Plan zu erstellen.',
+  },
+  DAILY_LIMIT_REACHED: {
+    status: 429,
+    message: 'Du hast heute schon mehrere Pläne erstellt. Bitte versuch es morgen wieder.',
+  },
   AI_TIMEOUT: { status: 504, message: 'Der Coach braucht gerade zu lange. Bitte versuch es gleich noch einmal.' },
   AI_RATE_LIMIT: {
     status: 429,

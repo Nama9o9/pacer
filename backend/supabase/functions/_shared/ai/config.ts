@@ -23,13 +23,17 @@ export type GeminiConfig = {
 /**
  * Liest API-Key und Modell aus der Umgebung.
  * Fehlt der Key, gibt es einen AI_CONFIG-Fehler (ohne den Key selbst zu nennen).
+ * modelOverride (z. B. aus GEMINI_PLAN_MODEL) hat Vorrang vor GEMINI_MODEL.
  */
-export function readGeminiConfig(getEnv: (name: string) => string | undefined): GeminiConfig {
+export function readGeminiConfig(
+  getEnv: (name: string) => string | undefined,
+  modelOverride?: string,
+): GeminiConfig {
   const apiKey = getEnv('GEMINI_API_KEY')?.trim();
   if (!apiKey) {
     throw new AiError('AI_CONFIG', 'GEMINI_API_KEY ist nicht gesetzt.');
   }
-  const model = getEnv('GEMINI_MODEL')?.trim() || DEFAULT_GEMINI_MODEL;
+  const model = modelOverride?.trim() || getEnv('GEMINI_MODEL')?.trim() || DEFAULT_GEMINI_MODEL;
   return { apiKey, model };
 }
 

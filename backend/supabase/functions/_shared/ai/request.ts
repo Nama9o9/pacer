@@ -3,16 +3,66 @@ import { z } from 'zod';
 import type { ChatMessage, GeminiOptions } from './types.ts';
 
 /**
+ * Schlüsselwörter, die Gemini laut Doku (Structured output, Stand 22.11.2026)
+ * unterstützt. Alles andere wird entfernt.
+ */
+const GEMINI_SCHEMA_KEYWORDS = new Set([
+  'type',
+  'title',
+  'description',
+  'properties',
+  'required',
+  'additionalProperties',
+  'enum',
+  'format',
+  'minimum',
+  'maximum',
+  'items',
+  'prefixItems',
+  'minItems',
+  'maxItems',
+  'anyOf',
+  '$ref',
+  '$defs',
+]);
+
+/** Schlüssel, deren Wert eine Map aus Name → Schema ist */
+const SCHEMA_MAPS = new Set(['properties', '$defs']);
+
+/**
+ * Entfernt nicht unterstützte Angaben rekursiv. Laut Doku blähen z. B.
+ * pattern-Regexe und riesige Zahlengrenzen den internen Zustandsautomaten
+ * auf; zu komplexe Schemas lehnt Gemini mit 400 ab. Die vollständige
+ * Prüfung macht danach ohnehin zod.
+ */
+function simplifySchema(node: unknown): unknown {
+  if (Array.isArray(node)) return node.map(simplifySchema);
+  if (node === null || typeof node !== 'object') return node;
+
+  const result: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(node)) {
+    if (!GEMINI_SCHEMA_KEYWORDS.has(key)) continue;
+    // Von zod gesetzte Grenzen der sicheren Ganzzahlen bringen nichts
+    if ((key === 'maximum' && value === Number.MAX_SAFE_INTEGER) || (key === 'minimum' && value === Number.MIN_SAFE_INTEGER)) {
+      continue;
+    }
+    if (SCHEMA_MAPS.has(key) && value && typeof value === 'object') {
+      result[key] = Object.fromEntries(Object.entries(value).map(([name, schema]) => [name, simplifySchema(schema)]));
+    } else {
+      result[key] = simplifySchema(value);
+    }
+  }
+  return result;
+}
+
+/**
  * Wandelt ein zod-Schema in das JSON-Schema für Gemini um.
  * So gibt es nur eine Schema-Definition: Gemini bekommt das JSON-Schema,
- * die Antwort wird gegen dasselbe zod-Schema geprüft.
- * "$schema" wird entfernt, weil Gemini nur eine Teilmenge von JSON Schema versteht.
- * Nicht unterstützte Angaben (z. B. maxLength) ignoriert Gemini laut Doku;
- * die zod-Prüfung danach setzt sie trotzdem durch.
+ * die Antwort wird gegen dasselbe zod-Schema geprüft. Dabei setzt zod auch
+ * die entfernten Angaben (z. B. maxLength, pattern) durch.
  */
 export function toGeminiJsonSchema(schema: z.ZodType): Record<string, unknown> {
-  const { $schema: _ignored, ...jsonSchema } = z.toJSONSchema(schema) as Record<string, unknown>;
-  return jsonSchema;
+  return simplifySchema(z.toJSONSchema(schema)) as Record<string, unknown>;
 }
 
 /** Rollen der App auf Gemini abbilden: assistant heißt dort model */

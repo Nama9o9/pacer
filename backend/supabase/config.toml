@@ -420,3 +420,9 @@ enabled = true
 enabled = true
 verify_jwt = true
 entrypoint = "./functions/ai-ping/index.ts"
+
+# KI-Trainingsplan als Entwurf erzeugen; nur mit gültigem JWT erreichbar
+[functions.generate-plan]
+enabled = true
+verify_jwt = true
+entrypoint = "./functions/generate-plan/index.ts"

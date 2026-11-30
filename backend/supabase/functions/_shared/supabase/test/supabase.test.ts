@@ -108,10 +108,15 @@ Deno.test('authenticate: Anon-Key (Rolle anon, ohne sub) ist kein Login → AUTH
 // createAiWriter
 // ---------------------------------------------------------------------
 
-/** Fake-Admin-Client, der Inserts aufzeichnet */
+/** Fake-Admin-Client, der Inserts und RPC-Aufrufe aufzeichnet */
 function fakeAdminClient(error: { code: string; message: string } | null = null) {
   const inserts: { table: string; rows: Record<string, unknown>[] }[] = [];
+  const rpcs: { name: string; args: Record<string, unknown> }[] = [];
   const client = {
+    rpc: (name: string, args: Record<string, unknown>) => {
+      rpcs.push({ name, args });
+      return Promise.resolve({ data: error ? null : 'plan-123', error });
+    },
     from: (table: string) => ({
       insert: (rows: Record<string, unknown>[]) => {
         inserts.push({ table, rows });
@@ -119,7 +124,7 @@ function fakeAdminClient(error: { code: string; message: string } | null = null)
       },
     }),
   } as unknown as SupabaseClient;
-  return { client, inserts };
+  return { client, inserts, rpcs };
 }
 
 Deno.test('createAiWriter: setzt user_id aus dem Token und überschreibt Werte aus den Zeilen', async () => {
@@ -152,4 +157,37 @@ Deno.test('createAiWriter: Datenbankfehler wird mit Code gemeldet', async () => 
   const writer = createAiWriter(client, USER_ID);
 
   await assertRejects(() => writer.insert('coach_messages', [{ role: 'user', content: 'x' }]), Error, '23514');
+});
+
+Deno.test('createAiWriter: saveGeneratedPlan ruft den RPC mit der userId aus dem Token auf', async () => {
+  const { client, rpcs } = fakeAdminClient();
+  const writer = createAiWriter(client, USER_ID);
+
+  const planId = await writer.saveGeneratedPlan('goal-1', { rationale: 'x', phases: [], sessions: [] }, {
+    promptVersion: 'plan-v1',
+    model: 'gemini-test',
+  });
+
+  assertEquals(planId, 'plan-123');
+  assertEquals(rpcs, [{
+    name: 'save_generated_plan',
+    args: {
+      p_user_id: USER_ID,
+      p_goal_id: 'goal-1',
+      p_plan: { rationale: 'x', phases: [], sessions: [] },
+      p_prompt_version: 'plan-v1',
+      p_ai_model: 'gemini-test',
+    },
+  }]);
+});
+
+Deno.test('createAiWriter: Fehler im RPC wird mit Code gemeldet', async () => {
+  const { client } = fakeAdminClient({ code: 'P0001', message: 'Kein aktives Ziel' });
+  const writer = createAiWriter(client, USER_ID);
+
+  await assertRejects(
+    () => writer.saveGeneratedPlan('goal-1', {}, { promptVersion: 'plan-v1', model: null }),
+    Error,
+    'P0001',
+  );
 });

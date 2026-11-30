@@ -36,6 +36,8 @@ export type GeminiOptions = {
   thinkingLevel?: ThinkingLevel;
   /** Timeout pro Versuch in Millisekunden */
   timeoutMs?: number;
+  /** Modell nur für diesen Aufruf, sonst GEMINI_MODEL bzw. der Standard */
+  model?: string;
 };
 
 /** Token-Nutzung laut usageMetadata der Antwort */
