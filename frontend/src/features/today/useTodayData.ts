@@ -2,8 +2,10 @@ import { useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 
 import type { Tables } from '@/types/database.types';
+import type { PlanSessionRow } from '@/utils/plan';
 import { supabase } from '@/utils/supabase';
 import { weekBounds } from '@/utils/today';
+import { toIsoDate } from '@/utils/validation';
 
 export type TodayGoal = Pick<Tables<'goals'>, 'distance_m' | 'target_time_s' | 'race_date' | 'created_at'>;
 export type TodayBaseline = Pick<
@@ -27,10 +29,15 @@ export type TodayDataState =
       loadedAt: Date;
       /** Anzeigename aus profiles, null wenn keiner gesetzt ist */
       displayName: string | null;
+      /** Gibt es einen aktiven Trainingsplan? */
+      hasActivePlan: boolean;
+      /** Geplante Session für heute aus dem aktiven Plan, null an Ruhetagen oder ohne Plan */
+      todaySession: PlanSessionRow | null;
     };
 
 /**
- * Lädt aktives Ziel, neueste Laufbasis und die Läufe dieser Woche für „Heute“.
+ * Lädt aktives Ziel, neueste Laufbasis, die Läufe dieser Woche und die heutige
+ * Session aus dem aktiven Plan für „Heute“.
  * Lädt jedes Mal neu, wenn der Screen in den Fokus kommt, z. B. nach dem Eintragen eines Laufs.
  * Ziel und Basis sind nur über user_id verbunden; complete_onboarding legt beide
  * gemeinsam an, daher gehört die neueste Basis zum aktiven Ziel.
@@ -45,6 +52,7 @@ export function useTodayData(): TodayDataState & { reload: () => void } {
       let isCurrent = true;
       const now = new Date();
       const { start, end } = weekBounds(now);
+      const todayIso = toIsoDate(now);
 
       // Vorhandene Daten beim Neuladen stehen lassen, damit nichts flackert
       setState((prev) => (prev.status === 'ready' ? prev : { status: 'loading' }));
@@ -69,14 +77,24 @@ export function useTodayData(): TodayDataState & { reload: () => void } {
           .lt('started_at', end.toISOString())
           .order('started_at'),
         supabase.from('profiles').select('display_name').maybeSingle(),
-      ]).then(([goalResult, baselineResult, runsResult, profileResult]) => {
+        supabase.from('training_plans').select('training_plan_id').eq('status', 'active').maybeSingle(),
+        // Sessions von heute aus allen Plänen; unten wird die des aktiven Plans gewählt
+        supabase
+          .from('plan_sessions')
+          .select(
+            'training_plan_id, plan_session_id, session_date, session_type, target_distance_m, target_duration_s, target_pace_min_s_per_km, target_pace_max_s_per_km, description, status',
+          )
+          .eq('session_date', todayIso),
+      ]).then(([goalResult, baselineResult, runsResult, profileResult, planResult, sessionsResult]) => {
         if (!isCurrent) return;
 
-        if (goalResult.error || baselineResult.error || runsResult.error) {
+        if (goalResult.error || baselineResult.error || runsResult.error || planResult.error || sessionsResult.error) {
           setState({ status: 'error' });
         } else if (!goalResult.data || !baselineResult.data) {
           setState({ status: 'missing' });
         } else {
+          const activePlanId = planResult.data?.training_plan_id ?? null;
+          const todaySession = sessionsResult.data.find((session) => session.training_plan_id === activePlanId) ?? null;
           setState({
             status: 'ready',
             goal: goalResult.data,
@@ -85,6 +103,8 @@ export function useTodayData(): TodayDataState & { reload: () => void } {
             loadedAt: now,
             // Der Name ist nur Zierde: Fehlt er oder schlägt die Abfrage fehl, grüßt der Screen ohne Namen
             displayName: profileResult.data?.display_name ?? null,
+            hasActivePlan: activePlanId !== null,
+            todaySession,
           });
         }
       })
