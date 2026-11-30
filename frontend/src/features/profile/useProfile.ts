@@ -19,23 +19,25 @@ export function useProfile(): ProfileData {
     useCallback(() => {
       let isCurrent = true;
 
-      // RLS liefert nur Ziele des eingeloggten Nutzers
-      supabase
-        .from('goals')
-        .select('distance_m, target_time_s, race_date')
-        .eq('is_active', true)
-        .maybeSingle()
-        .then(({ data, error }) => {
+      async function loadGoal() {
+        try {
+          // RLS liefert nur Ziele des eingeloggten Nutzers
+          const { data, error } = await supabase
+            .from('goals')
+            .select('distance_m, target_time_s, race_date')
+            .eq('is_active', true)
+            .maybeSingle();
           if (!isCurrent) return;
           if (error) setGoalState({ status: 'error' });
           else if (!data) setGoalState({ status: 'missing' });
           else setGoalState({ status: 'ready', goal: data });
-        })
-        // Netzwerkfehler kommen je nach Plattform als Exception statt als error-Objekt.
-        // Ohne catch bliebe die Karte sonst dauerhaft im Ladezustand (wie in useTodayData).
-        .catch(() => {
+        } catch {
+          // Netzwerkfehler kommen je nach Plattform als Exception statt als error-Objekt.
+          // Ohne catch bliebe die Karte sonst dauerhaft im Ladezustand (wie in useTodayData).
           if (isCurrent) setGoalState({ status: 'error' });
-        });
+        }
+      }
+      loadGoal();
 
       return () => {
         isCurrent = false;
