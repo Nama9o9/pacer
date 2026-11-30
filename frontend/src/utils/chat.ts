@@ -9,6 +9,7 @@ import { daysUntil } from '@/utils/today';
 export const CHAT_MAX_MESSAGE_CHARS = 1000;
 
 export type ChatMessage = Pick<Tables<'coach_messages'>, 'coach_message_id' | 'role' | 'content' | 'created_at'>;
+export type ChatConversation = Pick<Tables<'coach_conversations'>, 'coach_conversation_id' | 'title' | 'last_message_at'>;
 
 /** Vorschläge für den Einstieg, wenn noch keine Nachricht existiert */
 export const CHAT_SUGGESTIONS = [

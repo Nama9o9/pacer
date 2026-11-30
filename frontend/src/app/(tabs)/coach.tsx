@@ -1,4 +1,4 @@
-import { useFocusEffect } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -15,32 +15,40 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { RetryScreen } from '@/components/RetryScreen';
 import { CardLayout, MaxContentWidth, Palette } from '@/constants/theme';
-import { loadMessages, sendMessage } from '@/features/coach/chatApi';
 import { MessageBubble } from '@/features/coach/MessageBubble';
-import {
-  CHAT_MAX_MESSAGE_CHARS,
-  CHAT_SUGGESTIONS,
-  formatMessageTime,
-  mergeMessages,
-  validateChatMessage,
-  type ChatMessage,
-} from '@/utils/chat';
-
-type HistoryState = { kind: 'loading' } | { kind: 'error' } | { kind: 'ready' };
+import { useCoachChat } from '@/features/coach/useCoachChat';
+import { CHAT_MAX_MESSAGE_CHARS, CHAT_SUGGESTIONS, formatMessageTime, type ChatMessage } from '@/utils/chat';
 
 /**
- * Coach-Chat: Gespräch mit dem KI-Coach. Der Coach kennt Ziel, Plan und
- * letzte Läufe (Kontext baut die Edge Function coach-chat). Gespeichert
- * werden Nachrichten nur von der Function; die App liest sie.
+ * Coach-Chat: Gespräch mit dem KI-Coach, mehrere Chats wie in einer Chat-App.
+ * Beim Öffnen erscheint der zuletzt genutzte Chat; „Neu“ startet einen leeren,
+ * „Chats“ zeigt alle bisherigen. Der Coach kennt in jedem Chat Ziel, Plan und
+ * letzte Läufe (Kontext baut die Edge Function coach-chat).
  */
 export default function CoachScreen() {
-  const [historyState, setHistoryState] = useState<HistoryState>({ kind: 'loading' });
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const chat = useCoachChat();
+  const { openConversationById, refresh } = chat;
+  const params = useLocalSearchParams<{ conversation?: string }>();
   const [draft, setDraft] = useState('');
-  /** Nachricht, die gerade gesendet wird; wird bis zur Antwort blass angezeigt */
-  const [pending, setPending] = useState<string | null>(null);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const listRef = useRef<FlatList<ChatMessage>>(null);
+
+  // Aus der Chat-Liste gewählter Chat (Parameter ?conversation=…)
+  useEffect(() => {
+    if (params.conversation) {
+      openConversationById(params.conversation);
+      // Parameter zurücksetzen, damit „Neu“ den Chat nicht wieder öffnet
+      router.setParams({ conversation: undefined });
+    }
+  }, [params.conversation, openConversationById]);
+
+  useFocusEffect(
+    useCallback(() => {
+      // Kommt gerade ein Chat aus der Liste, öffnet ihn der Effekt oben
+      if (!params.conversation) refresh();
+      // Nur beim Fokus auslösen, nicht bei jeder Parameter-Änderung
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [refresh]),
+  );
 
   // Öffnet sich die Tastatur, bleibt die letzte Nachricht sichtbar
   useEffect(() => {
@@ -48,66 +56,24 @@ export default function CoachScreen() {
     return () => subscription.remove();
   }, []);
 
-  const loadHistory = useCallback(async () => {
-    try {
-      const loaded = await loadMessages();
-      setMessages((current) => mergeMessages(current, loaded));
-      setHistoryState({ kind: 'ready' });
-    } catch {
-      setHistoryState((current) => (current.kind === 'ready' ? current : { kind: 'error' }));
-    }
-  }, []);
-
-  useFocusEffect(
-    useCallback(() => {
-      loadHistory();
-    }, [loadHistory]),
-  );
-
   async function handleSend(text: string) {
-    if (pending) return;
-    const checked = validateChatMessage(text);
-    if (!checked.ok) {
-      setErrorMessage(checked.error);
-      return;
-    }
-
-    setErrorMessage(null);
-    setPending(checked.message);
     setDraft('');
-    const result = await sendMessage(checked.message);
-    setPending(null);
-
-    if (result.ok) {
-      setMessages((current) => mergeMessages(current, result.messages));
-    } else {
-      // Nichts geht verloren: Die Nachricht kommt zurück ins Eingabefeld
-      setDraft(checked.message);
-      setErrorMessage(result.message);
-    }
+    const sent = await chat.send(text);
+    // Nichts geht verloren: Bei einem Fehler kommt die Nachricht zurück ins Eingabefeld
+    if (!sent) setDraft(text);
   }
 
-  if (historyState.kind === 'loading') {
-    return (
-      <View style={styles.center}>
-        <ActivityIndicator color={Palette.teal} />
-      </View>
-    );
+  function handleNewChat() {
+    setDraft('');
+    chat.openConversation(null);
   }
 
-  if (historyState.kind === 'error') {
-    return (
-      <RetryScreen
-        onRetry={() => {
-          setHistoryState({ kind: 'loading' });
-          loadHistory();
-        }}
-      />
-    );
+  if (chat.state.kind === 'error') {
+    return <RetryScreen onRetry={() => chat.openConversation(chat.conversation)} />;
   }
 
   const now = new Date();
-  const isEmpty = messages.length === 0 && !pending;
+  const isEmpty = chat.state.kind === 'ready' && chat.messages.length === 0 && !chat.pending;
 
   return (
     // Unten kein Safe-Area-Abstand: Die Tab-Leiste liegt darunter und übernimmt den Rand
@@ -119,11 +85,31 @@ export default function CoachScreen() {
       */}
       <KeyboardAvoidingView style={styles.flex} behavior="padding">
         <View style={styles.header}>
-          <Text style={styles.title}>Coach</Text>
-          <Text style={styles.subtitle}>Fragen zu deinem Training, deinem Plan und deinen Läufen</Text>
+          <View style={styles.headerText}>
+            <Text style={styles.title}>Coach</Text>
+            <Text style={styles.subtitle} numberOfLines={1}>
+              {chat.conversation?.title ?? 'Neuer Chat'}
+            </Text>
+          </View>
+          <Pressable style={styles.headerButton} onPress={() => router.push('/chats')} accessibilityRole="button">
+            <Text style={styles.headerButtonText}>Chats</Text>
+          </Pressable>
+          <Pressable
+            style={[styles.headerButton, styles.headerButtonPrimary]}
+            onPress={handleNewChat}
+            disabled={!!chat.pending}
+            accessibilityRole="button"
+            accessibilityLabel="Neuen Chat starten"
+          >
+            <Text style={[styles.headerButtonText, styles.headerButtonTextPrimary]}>＋ Neu</Text>
+          </Pressable>
         </View>
 
-        {isEmpty ? (
+        {chat.state.kind === 'loading' ? (
+          <View style={styles.center}>
+            <ActivityIndicator color={Palette.teal} />
+          </View>
+        ) : isEmpty ? (
           <View style={styles.empty}>
             <Text style={styles.emptyTitle}>Was möchtest du wissen?</Text>
             <Text style={styles.emptyText}>
@@ -145,15 +131,15 @@ export default function CoachScreen() {
             ref={listRef}
             style={styles.flex}
             contentContainerStyle={styles.list}
-            data={messages}
+            data={chat.messages}
             keyExtractor={(item) => item.coach_message_id}
             renderItem={({ item }) => (
               <MessageBubble role={item.role} content={item.content} time={formatMessageTime(item.created_at, now)} />
             )}
             ListFooterComponent={
-              pending ? (
+              chat.pending ? (
                 <View>
-                  <MessageBubble role="user" content={pending} isPending />
+                  <MessageBubble role="user" content={chat.pending} isPending />
                   <View style={styles.typing}>
                     <ActivityIndicator size="small" color={Palette.textSecondary} />
                     <Text style={styles.typingText}>Coach schreibt …</Text>
@@ -166,9 +152,9 @@ export default function CoachScreen() {
           />
         )}
 
-        {errorMessage && (
+        {chat.errorMessage && (
           <View style={styles.error} accessibilityRole="alert">
-            <Text style={styles.errorText}>{errorMessage}</Text>
+            <Text style={styles.errorText}>{chat.errorMessage}</Text>
           </View>
         )}
 
@@ -181,13 +167,13 @@ export default function CoachScreen() {
             placeholderTextColor={Palette.textSecondary}
             multiline
             maxLength={CHAT_MAX_MESSAGE_CHARS}
-            editable={!pending}
+            editable={!chat.pending}
             accessibilityLabel="Nachricht an den Coach"
           />
           <Pressable
-            style={[styles.send, (!draft.trim() || !!pending) && styles.sendDisabled]}
+            style={[styles.send, (!draft.trim() || !!chat.pending) && styles.sendDisabled]}
             onPress={() => handleSend(draft)}
-            disabled={!draft.trim() || !!pending}
+            disabled={!draft.trim() || !!chat.pending}
             accessibilityRole="button"
             accessibilityLabel="Senden"
           >
@@ -202,19 +188,32 @@ export default function CoachScreen() {
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: Palette.mist },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   safeArea: { flex: 1, backgroundColor: Palette.mist },
   header: {
     width: '100%',
     maxWidth: MaxContentWidth,
     alignSelf: 'center',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
     paddingHorizontal: CardLayout.padding,
     paddingTop: 8,
     paddingBottom: 8,
-    gap: 2,
   },
+  headerText: { flex: 1, gap: 2 },
   title: { fontSize: 28, fontWeight: '700', color: Palette.teal },
   subtitle: { fontSize: 14, color: Palette.textSecondary },
+  headerButton: {
+    borderWidth: 1.5,
+    borderColor: Palette.teal,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  headerButtonPrimary: { backgroundColor: Palette.teal },
+  headerButtonText: { fontSize: 14, fontWeight: '700', color: Palette.teal },
+  headerButtonTextPrimary: { color: Palette.meadow },
   list: {
     width: '100%',
     maxWidth: MaxContentWidth,
