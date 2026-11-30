@@ -3,8 +3,11 @@ import { z } from 'zod';
 import type { ChatMessage, GeminiOptions } from './types.ts';
 
 /**
- * Schlüsselwörter, die Gemini laut Doku (Structured output, Stand 22.11.2026)
- * unterstützt. Alles andere wird entfernt.
+ * Schlüsselwörter, die an Gemini gehen. Grundlage ist die Liste aus der Doku
+ * (Structured output, Stand 22.11.2026), aber ohne minItems und maxItems:
+ * Mit dem Plan-Schema ab plan-v2 lehnte Gemini Array-Längengrenzen mit
+ * „schema produces a constraint that has too many states“ (HTTP 400) ab.
+ * Alles andere wird entfernt; zod prüft die volle Definition danach trotzdem.
  */
 const GEMINI_SCHEMA_KEYWORDS = new Set([
   'type',
@@ -19,8 +22,6 @@ const GEMINI_SCHEMA_KEYWORDS = new Set([
   'maximum',
   'items',
   'prefixItems',
-  'minItems',
-  'maxItems',
   'anyOf',
   '$ref',
   '$defs',
