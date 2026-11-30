@@ -103,8 +103,34 @@ Deno.test('buildChatContext: Soll und Ist der aktuellen Woche, fertig formatiert
   // Samstag: kommt noch, also kein Ist
   assertEquals(week.einheiten[1].zeitlich, 'kommend');
   assertEquals(week.einheiten[1].ist, null);
-  assertEquals(context.plan!.naechsteEinheit?.datum, '2026-11-28');
-  assertEquals(context.plan!.naechsteEinheit?.typ, 'Langer Lauf');
+  assertEquals(context.plan!.naechsteEinheitNachHeute?.datum, '2026-11-28');
+  assertEquals(context.plan!.naechsteEinheitNachHeute?.typ, 'Langer Lauf');
+  // Mittwoch ist laut Plan frei; Woche 1 hat keine Vorwoche
+  assertEquals(context.plan!.heuteLautPlan, 'Ruhetag (heute ist keine Einheit geplant)');
+  assertEquals(context.plan!.vorwoche, null);
+});
+
+Deno.test('buildChatContext: Einheit von heute im eigenen Feld, Vorwoche mit Soll und Ist', () => {
+  // Dienstag, 01.12. (Woche 2): heute steht ein lockerer Lauf an
+  const input = structuredClone(INPUT);
+  input.today = '2026-12-01';
+
+  const context = buildChatContext(input);
+
+  const heute = context.plan!.heuteLautPlan;
+  assert(typeof heute === 'object');
+  assertEquals([heute.datum, heute.typ, heute.zeitlich], ['2026-12-01', 'Lockerer Lauf', 'heute']);
+  assertEquals(context.plan!.naechsteEinheitNachHeute, null);
+
+  // Vorwoche (23.–29.11.): Soll 9,3 km, gelaufen 4,3 km am Dienstag
+  const vorwoche = context.plan!.vorwoche!;
+  assertEquals([vorwoche.nr, vorwoche.von, vorwoche.bis], [1, '2026-11-23', '2026-11-29']);
+  assertEquals(vorwoche.sollUmfang, '9,3 km');
+  assertEquals(vorwoche.istUmfangBisHeute, '4,3 km');
+  assertEquals(vorwoche.einheiten.map((einheit) => [einheit.datum, einheit.ist?.distanz ?? null]), [
+    ['2026-11-24', '4,3 km'],
+    ['2026-11-28', null],
+  ]);
 });
 
 Deno.test('buildChatContext: letzte Läufe der 14 Tage mit Check-in, Beschwerden mit Quelle', () => {

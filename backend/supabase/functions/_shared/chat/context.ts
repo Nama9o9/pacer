@@ -96,28 +96,36 @@ function planContext(plan: NonNullable<ChatInput['plan']>, runs: readonly Run[],
   if (!planStart) return null;
 
   const week = currentPlanWeek(planStart, today);
-  const weekSessions = sessions.filter((session) => session.date >= week.from && session.date <= week.to);
   const phase = phases.find((item) => item.startDate <= today && today <= item.endDate) ?? null;
+  const todaySession = sessions.find((session) => session.date === today) ?? null;
   const next = sessions.find((session) => session.date > today) ?? null;
 
-  // Ist der Woche: alle Läufe von Wochenbeginn bis heute, auch ungeplante
-  const weekRuns = runs.filter((run) => {
-    const date = localDateOf(run.startedAt, DEFAULT_TIME_ZONE);
-    return date >= week.from && date <= week.to;
-  });
-
-  return {
-    aktuellePhase: phase && { name: phase.name, fokus: phase.focus, von: phase.startDate, bis: phase.endDate },
-    phasen: phases.map((item) => ({ name: item.name, von: item.startDate, bis: item.endDate })),
-    aktuelleWoche: {
-      nr: week.nr,
-      von: week.from,
-      bis: week.to,
+  /** Soll und Ist einer Planwoche; das Ist zählt alle Läufe der Woche bis heute, auch ungeplante */
+  const weekContext = (nr: number, from: IsoDate, to: IsoDate) => {
+    const weekSessions = sessions.filter((session) => session.date >= from && session.date <= to);
+    const weekRuns = runs.filter((run) => {
+      const date = localDateOf(run.startedAt, DEFAULT_TIME_ZONE);
+      return date >= from && date <= to && date <= today;
+    });
+    return {
+      nr,
+      von: from,
+      bis: to,
       sollUmfang: formatKm(weekSessions.filter((s) => s.type !== 'race').reduce((sum, s) => sum + (s.distanceM ?? 0), 0)),
       istUmfangBisHeute: formatKm(weekRuns.reduce((sum, run) => sum + run.distanceM, 0)),
       einheiten: weekSessions.map((session) => sessionWithActual(session, runs, today)),
-    },
-    naechsteEinheit: next && {
+    };
+  };
+
+  return {
+    // Eigenes Feld, damit „Was steht heute an?“ nicht mit der nächsten Einheit verwechselt wird
+    heuteLautPlan: todaySession ? sessionWithActual(todaySession, runs, today) : 'Ruhetag (heute ist keine Einheit geplant)',
+    aktuellePhase: phase && { name: phase.name, fokus: phase.focus, von: phase.startDate, bis: phase.endDate },
+    phasen: phases.map((item) => ({ name: item.name, von: item.startDate, bis: item.endDate })),
+    aktuelleWoche: weekContext(week.nr, week.from, week.to),
+    // Für Fragen wie „Wie lief meine letzte Woche?“; in Woche 1 gibt es keine Vorwoche im Plan
+    vorwoche: week.nr > 1 ? weekContext(week.nr - 1, addDays(week.from, -7), addDays(week.from, -1)) : null,
+    naechsteEinheitNachHeute: next && {
       datum: next.date,
       wochentag: weekdayOf(next.date),
       typ: SESSION_TYPE_LABELS[next.type] ?? next.type,
