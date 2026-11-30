@@ -41,36 +41,76 @@ nicht nur fertige Regelergebnisse umformulieren.
 
 ## Aufteilung der Verantwortung (verbindlich)
 
+Hintergrund: Feedback des Profs zu Übung 1. Im ursprünglichen Konzept haben
+Regeln (Ampel-Schwellwerte) Soll und Ist verglichen und bewertet, das LLM hat
+nur das Ergebnis ausformuliert. Gewünscht ist stattdessen: Die KI vergleicht
+Ist- und Soll-Zustand und leitet daraus Planänderungen oder Tipps ab.
+
+Grundprinzip: **Code rechnet → KI interpretiert → Code prüft → Nutzer bestätigt.**
+
 1. Code berechnet die Fakten (deterministisch, ohne KI)
-   - Kennzahlen wie Pace, Wochenkilometer, Abweichung geplant vs. gelaufen,
-     Prognose zum Ziel
-   - Als reine TypeScript-Funktionen ohne UI, Supabase oder KI-Aufrufe
+   - Kennzahlen wie Pace, Wochenumfang, Abweichung geplant vs. gelaufen,
+     Prognose zum Ziel (Riegel)
+   - Als reine TypeScript-Funktionen ohne UI, Supabase oder KI-Aufrufe,
+     durch Unit-Tests abgedeckt
    - KEINE Bewertungen, Ampeln oder Schwellwerte in diesen Funktionen.
      Das Bewerten übernimmt das LLM.
    - Das LLM rechnet nie selbst, sondern bekommt die fertigen Zahlen.
+     Wo das LLM Mengen festlegt, trifft es Entscheidungen aus festen Listen
+     und der Code rechnet daraus Zahlen (Beispiel Plangenerierung ab
+     `plan-v2`: Die KI wählt pro Woche „halten/steigern/entlasten“ und pro
+     Session „kurz/mittel/lang“, der Code berechnet die Meter).
 
-2. Das LLM interpretiert und entscheidet (ab M2)
-   - Input: berechnete Kennzahlen + Check-in-Daten + Chat-Kontext
-   - Entscheidet: Plan anpassen, nur einen Tipp geben oder nichts tun
-   - Output: strukturierter Vorschlag per Function Calling, kein Freitext,
-     den der Code parsen müsste
+2. Das LLM vergleicht und entscheidet (Interpretation, ab M2)
+   - Input: Soll-Kennzahlen (aus `plan_sessions`), Ist-Kennzahlen (aus den
+     Läufen), Check-in-Daten und relevanter Chat-Kontext
+   - Das LLM bewertet, was die Abweichungen bedeuten, und entscheidet per
+     **Function Calling** zwischen genau drei Aktionen:
+     - `adjust_plan`: konkrete Änderung an Plan-Sessions
+     - `give_tip`: Hinweis/Tipp an den Läufer, Plan bleibt
+     - `no_action`: alles im Rahmen
+   - Kein Freitext, den der Code parsen müsste
    - Weitere LLM-Aufgaben: Freitext in strukturierte Daten übersetzen
-     („bin nächste Woche auf Dienstreise“, „Knie zwickt“) und den
-     Coach-Dialog führen (mit Bezug auf frühere Gespräche über pgvector)
+     („bin nächste Woche auf Dienstreise“ → Verfügbarkeit, „Knie zwickt“ →
+     Beschwerde mit Körperstelle) und den Coach-Dialog führen (mit Bezug auf
+     frühere Gespräche über pgvector)
 
-3. Code prüft den Vorschlag, dann entscheidet der Nutzer
-   - Harte Sicherheitsgrenzen prüfen jeden KI-Vorschlag, z. B. maximale
-     Umfangssteigerung pro Woche und kein Tempotraining bei hohem
-     Schmerzwert (konkrete Grenzwerte werden noch festgelegt).
-   - Ein Vorschlag wird nie automatisch übernommen: Der Nutzer bestätigt
-     oder lehnt ab. Die Historie bleibt erhalten (Snapshot der alten Werte,
-     Status `superseded`).
+3. Code prüft den Vorschlag, dann bestätigt der Nutzer
+   - Die LLM-Ausgabe wird gegen ein Schema validiert (zod). Ungültige
+     Ausgaben werden verworfen, nicht repariert. Erlaubt ist ein neuer
+     Versuch, bei dem das LLM die Verstöße als Feedback bekommt.
+   - Referenzen prüfen: Existieren die Session-IDs und Datumswerte wirklich?
+   - Harte Sicherheitsgrenzen gelten unabhängig von der KI, z. B. maximal
+     +10 % Wochenumfang gegenüber der Vorwoche, kein Tempotraining ab einem
+     bestimmten Schmerzwert.
+   - **Die konkreten Grenzwerte sind noch nicht final festgelegt. Nicht
+     selbst entscheiden, sondern nachfragen.** Vorschläge stehen als
+     „exemplarisch, noch nicht fachlich validiert“ markiert in
+     `backend/supabase/functions/_shared/plan/limits.ts`.
+   - Vorschläge werden mit `status = 'pending'` gespeichert (ein generierter
+     Plan als `draft`) und NIE automatisch übernommen. Der Nutzer nimmt an
+     oder lehnt ab.
+   - Beim Annehmen: alte Werte als Snapshot speichern, der alte Eintrag
+     bekommt `status = 'superseded'`. Nichts wird gelöscht.
+
+## Was NICHT gebaut wird
+- Keine Ampel-Logik, keine bewertenden Regeln, keine Schwellwerte im Code,
+  die Läufe als „gut/schlecht/zu viel“ einstufen. Das Bewerten übernimmt das
+  LLM. Code-Grenzen existieren nur als Sicherheitsnetz in Schritt 3.
+- Bewusste Ausnahme (Stand 30.11.2026): Das Machbarkeits-Tag des Ziels
+  (realistisch/ambitioniert/unrealistisch) in der Onboarding-Zusammenfassung
+  und in der Ziel-Karte auf „Heute“ bleibt bestehen. Es wird noch per
+  Schwellwerten in `frontend/src/utils/feasibility.ts` berechnet. Möglicher
+  späterer Schritt: Das Tag bleibt, den Wert liefert das LLM.
 
 ## Architektur-Regeln
 - Keine KI-Logik und keine API-Keys im Client. Alle LLM-Aufrufe laufen
-  über den Server (Supabase Edge Functions).
-- Fehlerbehandlung für alle KI-Aufrufe sowie Validierung der KI-Ausgaben
-  gegen ein Schema.
+  ausschließlich über den Server (Supabase Edge Functions, Google Gemini).
+  Der API-Key liegt als Supabase Secret vor.
+- Fehlerbehandlung für alle KI-Aufrufe: Timeout, Rate-Limit und „Gemini nicht
+  erreichbar“ werden abgefangen; die App zeigt eine verständliche Meldung
+  statt abzustürzen.
+- Validierung aller KI-Ausgaben gegen ein Schema (siehe Schritt 3).
 
 ## Konventionen
 - Einheiten: Distanzen in Metern, Zeiten in Sekunden, Pace in Sekunden pro km
@@ -92,4 +132,4 @@ nicht nur fertige Regelergebnisse umformulieren.
 ## Was in M1 NICHT gebaut wird
 - Keine KI-Aufrufe
 - Keine bewertenden Regeln oder Ampel-Schwellwerte
-  (diese Interpretation übernimmt in M2 das LLM)
+  (diese Interpretation übernimmt in M2 das LLM; Ausnahme siehe oben)
