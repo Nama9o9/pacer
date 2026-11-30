@@ -89,6 +89,71 @@ export type Database = {
           },
         ]
       }
+      ai_requests: {
+        Row: {
+          ai_model: string | null
+          ai_request_id: string
+          created_at: string
+          duration_ms: number | null
+          error_code: string | null
+          generations: number
+          kind: Database["public"]["Enums"]["ai_request_kind"]
+          output_tokens: number | null
+          prompt_tokens: number | null
+          prompt_version: string | null
+          status: Database["public"]["Enums"]["ai_request_status"]
+          thoughts_tokens: number | null
+          total_tokens: number | null
+          updated_at: string
+          user_id: string
+          violation_codes: string[]
+        }
+        Insert: {
+          ai_model?: string | null
+          ai_request_id?: string
+          created_at?: string
+          duration_ms?: number | null
+          error_code?: string | null
+          generations?: number
+          kind: Database["public"]["Enums"]["ai_request_kind"]
+          output_tokens?: number | null
+          prompt_tokens?: number | null
+          prompt_version?: string | null
+          status: Database["public"]["Enums"]["ai_request_status"]
+          thoughts_tokens?: number | null
+          total_tokens?: number | null
+          updated_at?: string
+          user_id: string
+          violation_codes?: string[]
+        }
+        Update: {
+          ai_model?: string | null
+          ai_request_id?: string
+          created_at?: string
+          duration_ms?: number | null
+          error_code?: string | null
+          generations?: number
+          kind?: Database["public"]["Enums"]["ai_request_kind"]
+          output_tokens?: number | null
+          prompt_tokens?: number | null
+          prompt_version?: string | null
+          status?: Database["public"]["Enums"]["ai_request_status"]
+          thoughts_tokens?: number | null
+          total_tokens?: number | null
+          updated_at?: string
+          user_id?: string
+          violation_codes?: string[]
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ai_requests_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["user_id"]
+          },
+        ]
+      }
       baselines: {
         Row: {
           available_days: number[]
@@ -500,8 +565,11 @@ export type Database = {
       training_plans: {
         Row: {
           activated_at: string | null
+          ai_model: string | null
           created_at: string
           goal_id: string
+          prompt_version: string | null
+          rationale: string | null
           source: Database["public"]["Enums"]["plan_source"]
           status: Database["public"]["Enums"]["plan_status"]
           superseded_at: string | null
@@ -511,8 +579,11 @@ export type Database = {
         }
         Insert: {
           activated_at?: string | null
+          ai_model?: string | null
           created_at?: string
           goal_id: string
+          prompt_version?: string | null
+          rationale?: string | null
           source: Database["public"]["Enums"]["plan_source"]
           status?: Database["public"]["Enums"]["plan_status"]
           superseded_at?: string | null
@@ -522,8 +593,11 @@ export type Database = {
         }
         Update: {
           activated_at?: string | null
+          ai_model?: string | null
           created_at?: string
           goal_id?: string
+          prompt_version?: string | null
+          rationale?: string | null
           source?: Database["public"]["Enums"]["plan_source"]
           status?: Database["public"]["Enums"]["plan_status"]
           superseded_at?: string | null
@@ -583,6 +657,16 @@ export type Database = {
         }
         Returns: string
       }
+      save_generated_plan: {
+        Args: {
+          p_ai_model: string
+          p_goal_id: string
+          p_plan: Json
+          p_prompt_version: string
+          p_user_id: string
+        }
+        Returns: string
+      }
       set_session_status: {
         Args: {
           p_plan_session_id: string
@@ -593,6 +677,8 @@ export type Database = {
     }
     Enums: {
       activity_source: "manual" | "strava"
+      ai_request_kind: "plan" | "chat"
+      ai_request_status: "ok" | "error"
       body_location:
         | "knee_left"
         | "knee_right"
@@ -741,6 +827,8 @@ export const Constants = {
   public: {
     Enums: {
       activity_source: ["manual", "strava"],
+      ai_request_kind: ["plan", "chat"],
+      ai_request_status: ["ok", "error"],
       body_location: [
         "knee_left",
         "knee_right",
