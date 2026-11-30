@@ -4,7 +4,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { AiError, type GeminiOptions, type GeminiResult } from '../_shared/ai/mod.ts';
 import { HttpError } from '../_shared/http/mod.ts';
 import { buildPlanFacts, DAILY_GENERATION_LIMIT, type GeneratedPlan, PLAN_PROMPT_VERSION } from '../_shared/plan/mod.ts';
-import { clonePlan, FIXTURES, makeValidPlan } from '../_shared/plan/test/helpers.ts';
+import { clonePlan, FIXTURES, makeGeneratedPlan } from '../_shared/plan/test/helpers.ts';
 import type { AiWriter } from '../_shared/supabase/mod.ts';
 import type { PlanReader } from './data.ts';
 import { toPlanInput } from './data.ts';
@@ -14,7 +14,7 @@ import { createGeneratePlanHandler, type GeneratePlanDeps } from './handler.ts';
 const NOW = Date.parse('2026-11-22T10:00:00Z');
 const { today: _today, ...LOADED } = FIXTURES.beginner.input;
 const FACTS = buildPlanFacts(FIXTURES.beginner.input);
-const VALID_PLAN = makeValidPlan(FACTS);
+const VALID_PLAN = makeGeneratedPlan(FACTS);
 
 function invalidPlan(): GeneratedPlan {
   const plan = clonePlan(VALID_PLAN);

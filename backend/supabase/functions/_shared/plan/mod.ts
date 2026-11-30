@@ -4,7 +4,8 @@
 export * from './limits.ts';
 export { buildPlanFacts } from './facts.ts';
 export { PLAN_SCHEMA } from './schema.ts';
-export type { GeneratedPlan, GeneratedPhase, GeneratedSession } from './schema.ts';
+export type { ComputedPlan, ComputedSession, GeneratedPlan, GeneratedPhase, GeneratedSession } from './schema.ts';
+export { checkWeeks, computeDistances } from './distances.ts';
 export { validatePlan } from './rules.ts';
 export { PLAN_PROMPT_VERSION } from './prompt.ts';
 export { generatePlan, toSavePayload } from './generate.ts';

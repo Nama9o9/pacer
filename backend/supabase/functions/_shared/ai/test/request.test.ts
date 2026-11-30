@@ -3,7 +3,7 @@ import { z } from 'zod';
 
 import { toGeminiJsonSchema } from '../request.ts';
 
-Deno.test('toGeminiJsonSchema: entfernt $schema, pattern, Längen und sichere Ganzzahl-Grenzen', () => {
+Deno.test('toGeminiJsonSchema: entfernt $schema, pattern, Längen, Array-Grenzen und sichere Ganzzahl-Grenzen', () => {
   const schema = z.object({
     datum: z.iso.date().describe('Ein Datum'),
     distanzM: z.number().int().positive().max(100_000),
@@ -20,8 +20,9 @@ Deno.test('toGeminiJsonSchema: entfernt $schema, pattern, Längen und sichere Ga
   assertEquals(properties.distanzM, { type: 'integer', maximum: 100_000 });
   assertEquals(properties.text, { type: 'string' });
   assertEquals(properties.typ, { type: 'string', enum: ['easy', 'race'] });
-  assertEquals(properties.liste.minItems, 1);
-  assertEquals(properties.liste.maxItems, 3);
+  // Array-Grenzen sprengen bei größeren Schemas das Zustandsbudget von Gemini
+  assertEquals(properties.liste.minItems, undefined);
+  assertEquals(properties.liste.maxItems, undefined);
   assertEquals(properties.liste.items, {
     type: 'object',
     properties: { n: { type: 'integer' } },

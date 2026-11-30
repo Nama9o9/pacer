@@ -11,7 +11,6 @@ import type { IsoDate } from '../metrics/types.ts';
 import {
   EASY_MIN_OFFSET_S,
   MAX_LONG_RUN_INCREASE,
-  MAX_WEEKLY_INCREASE,
   MIN_BASE_WEEKLY_VOLUME_M,
   MIN_LONGEST_RUN_M,
   PACE_FASTEST_OFFSET_S,
@@ -21,7 +20,7 @@ import {
   SESSION_WINDOW_DAYS,
   START_OFFSET_DAYS,
 } from './limits.ts';
-import type { PlanFacts, PlanInput, TrainingDay } from './types.ts';
+import type { PlanFacts, PlanInput, PlanWeek, TrainingDay } from './types.ts';
 
 /** Wochen, für die der Ist-Umfang aus den eingetragenen Läufen mitgegeben wird */
 const RECENT_WEEKS = 4;
@@ -70,15 +69,22 @@ export function trainingDaysBetween(
 }
 
 /**
- * Obergrenzen je Planwoche, wenn jede Woche um die volle erlaubte
- * Steigerung wächst: Woche 1 = Basis × 1,1, Woche 2 = Basis × 1,1² …
- * (abgerundet auf volle 100 m)
+ * Planwochen (7-Tage-Blöcke ab Start bis Fensterende) mit ihren Trainingstagen.
+ * Die KI bekommt sie fertig, damit sie keine Wochengrenzen selbst bilden muss.
  */
-export function weeklyVolumeCaps(baseVolumeM: number, weeks: number): number[] {
-  return Array.from(
-    { length: weeks },
-    (_, index) => Math.floor((baseVolumeM * (1 + MAX_WEEKLY_INCREASE) ** (index + 1)) / 100) * 100,
-  );
+export function planWeeks(startDate: IsoDate, windowEnd: IsoDate, trainingDays: readonly TrainingDay[]): PlanWeek[] {
+  const count = Math.ceil((daysBetween(startDate, windowEnd) + 1) / 7);
+  return Array.from({ length: count }, (_, index) => {
+    const from = addDays(startDate, index * 7);
+    const lastDay = addDays(from, 6);
+    const to = daysBetween(lastDay, windowEnd) < 0 ? windowEnd : lastDay;
+    return {
+      nr: index + 1,
+      from,
+      to,
+      trainingDays: trainingDays.filter((day) => planWeekIndex(startDate, day.date) === index),
+    };
+  });
 }
 
 /**
@@ -97,7 +103,7 @@ export function buildPlanFacts(input: PlanInput): PlanFacts {
   const lastWindowDay = addDays(startDate, SESSION_WINDOW_DAYS - 1);
   const raceInWindow = daysBetween(raceDate, lastWindowDay) >= 0;
   const windowEnd = raceInWindow ? raceDate : lastWindowDay;
-  const windowDays = daysBetween(startDate, windowEnd) + 1;
+  const trainingDays = trainingDaysBetween(startDate, windowEnd, baseline.availableDays, raceInWindow ? raceDate : null);
 
   const pace5kSPerKm = Math.round(baseline.recent5kTimeS / 5);
   const predictedTimeS = Math.round(predictRaceTime(5000, baseline.recent5kTimeS, goal.distanceM));
@@ -133,8 +139,8 @@ export function buildPlanFacts(input: PlanInput): PlanFacts {
     recentWeeks: summarizeRecentWeeks(input.activities, today, RECENT_WEEKS),
 
     availableDays: [...baseline.availableDays].sort((a, b) => a - b),
-    trainingDays: trainingDaysBetween(startDate, windowEnd, baseline.availableDays, raceInWindow ? raceDate : null),
-    weeklyVolumeCapsM: weeklyVolumeCaps(baseWeeklyVolumeM, Math.ceil(windowDays / 7)),
+    trainingDays,
+    weeks: planWeeks(startDate, windowEnd, trainingDays),
     longRunCapM: Math.floor(Math.max(longestRunM, MIN_LONGEST_RUN_M) * (1 + MAX_LONG_RUN_INCREASE)),
     paceFastestSPerKm: pace5kSPerKm + PACE_FASTEST_OFFSET_S,
     paceSlowestSPerKm: pace5kSPerKm + PACE_SLOWEST_OFFSET_S,

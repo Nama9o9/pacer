@@ -1,16 +1,20 @@
 /**
  * Harte Prüfregeln für KI-generierte Pläne, unabhängig von der KI.
+ * Sicherheitsnetz im Sinne von „Code prüft den Vorschlag“: Sie bewerten
+ * nicht, ob ein Plan gut ist, sondern nur, ob er Grenzen verletzt.
  *
- * Jede Regel ist eine reine Funktion (plan, facts) → Verstöße. Die
+ * Die Regeln laufen auf dem berechneten Plan (ComputedPlan, mit Metern
+ * aus distances.ts). Jede Regel ist eine reine Funktion (plan, facts) → Verstöße. Die
  * Meldungen gehen beim Retry als Feedback an Gemini, deshalb sind sie
  * konkret und auf Deutsch. Grenzwerte stehen in limits.ts.
  */
 import { MetricsInputError } from '../metrics/errors.ts';
 import { toDayNumber } from '../metrics/dates.ts';
 import type { IsoDate } from '../metrics/types.ts';
+import { nextReference } from './distances.ts';
 import { addDays, daysBetween, isoWeekdayOf, planWeekIndex } from './facts.ts';
 import { MAX_WEEKLY_INCREASE, PACE_RANGE_MAX_WIDTH_S } from './limits.ts';
-import type { GeneratedPlan, GeneratedSession } from './schema.ts';
+import type { ComputedPlan, ComputedSession } from './schema.ts';
 import type { PlanFacts, Violation } from './types.ts';
 
 const WEEKDAY_NAMES = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
@@ -26,7 +30,7 @@ function dayOrNull(date: IsoDate): number | null {
 }
 
 /** Sessions ohne Wettkampf, nur mit gültigem Datum */
-function trainingSessions(plan: GeneratedPlan): GeneratedSession[] {
+function trainingSessions(plan: ComputedPlan): ComputedSession[] {
   return plan.sessions.filter((session) => session.typ !== 'race' && dayOrNull(session.datum) !== null);
 }
 
@@ -35,7 +39,7 @@ function trainingSessions(plan: GeneratedPlan): GeneratedSession[] {
 // ---------------------------------------------------------------------
 
 /** Gültige Daten im Fenster Start bis Fensterende, höchstens eine Session pro Tag */
-export function checkSessionDates(plan: GeneratedPlan, facts: PlanFacts): Violation[] {
+export function checkSessionDates(plan: ComputedPlan, facts: PlanFacts): Violation[] {
   const violations: Violation[] = [];
   const seen = new Set<string>();
 
@@ -59,7 +63,7 @@ export function checkSessionDates(plan: GeneratedPlan, facts: PlanFacts): Violat
 }
 
 /** Trainings-Sessions nur an verfügbaren Wochentagen (der Wettkampf ist ausgenommen) */
-export function checkAvailableDays(plan: GeneratedPlan, facts: PlanFacts): Violation[] {
+export function checkAvailableDays(plan: ComputedPlan, facts: PlanFacts): Violation[] {
   const allowed = facts.availableDays.map((day) => WEEKDAY_NAMES[day - 1]).join(', ');
   return trainingSessions(plan)
     .filter((session) => !facts.availableDays.includes(isoWeekdayOf(toDayNumber(session.datum, 'Datum'))))
@@ -74,7 +78,7 @@ export function checkAvailableDays(plan: GeneratedPlan, facts: PlanFacts): Viola
 // ---------------------------------------------------------------------
 
 /** Phasen lückenlos und ohne Überschneidung vom Starttag bis zum Wettkampftag */
-export function checkPhases(plan: GeneratedPlan, facts: PlanFacts): Violation[] {
+export function checkPhases(plan: ComputedPlan, facts: PlanFacts): Violation[] {
   const violations: Violation[] = [];
   const phases = plan.phasen;
 
@@ -127,7 +131,7 @@ export function checkPhases(plan: GeneratedPlan, facts: PlanFacts): Violation[] 
 // ---------------------------------------------------------------------
 
 /** Im Fenster: genau eine race-Session am Wettkampftag mit der Zieldistanz; sonst keine */
-export function checkRace(plan: GeneratedPlan, facts: PlanFacts): Violation[] {
+export function checkRace(plan: ComputedPlan, facts: PlanFacts): Violation[] {
   const races = plan.sessions.filter((session) => session.typ === 'race');
 
   if (!facts.raceInWindow) {
@@ -170,8 +174,8 @@ export function checkRace(plan: GeneratedPlan, facts: PlanFacts): Violation[] {
 // ---------------------------------------------------------------------
 
 /** Summe der Distanzen je Planwoche (ohne Wettkampf und Sessions außerhalb des Fensters) */
-export function weeklyTotals(plan: GeneratedPlan, facts: PlanFacts): number[] {
-  const totals = facts.weeklyVolumeCapsM.map(() => 0);
+export function weeklyTotals(plan: ComputedPlan, facts: PlanFacts): number[] {
+  const totals = facts.weeks.map(() => 0);
   for (const session of trainingSessions(plan)) {
     const week = planWeekIndex(facts.startDate, session.datum);
     if (week >= 0 && week < totals.length) totals[week] += session.distanzM;
@@ -180,10 +184,12 @@ export function weeklyTotals(plan: GeneratedPlan, facts: PlanFacts): number[] {
 }
 
 /**
- * Woche 1 höchstens Basis × 1,1; jede weitere Woche höchstens
- * 1,1 × stärkste Vorwoche (mindestens die Basis).
+ * Woche 1 höchstens Baseline × 1,1; jede weitere Woche höchstens
+ * 1,1 × Vorwoche (nach einer leeren Woche gilt der letzte Bezugswert).
+ * Durch die Berechnung in distances.ts ist die Regel normalerweise
+ * automatisch erfüllt; sie bleibt als unabhängiges Sicherheitsnetz.
  */
-export function checkWeeklyVolume(plan: GeneratedPlan, facts: PlanFacts): Violation[] {
+export function checkWeeklyVolume(plan: ComputedPlan, facts: PlanFacts): Violation[] {
   const totals = weeklyTotals(plan, facts);
   const violations: Violation[] = [];
   let reference = facts.baseWeeklyVolumeM;
@@ -198,18 +204,19 @@ export function checkWeeklyVolume(plan: GeneratedPlan, facts: PlanFacts): Violat
         message: `Woche ${week + 1} (${from} bis ${to}) hat ${total} m, erlaubt sind höchstens ${limit} m.`,
       });
     }
-    reference = Math.max(reference, total);
+    reference = nextReference(reference, total);
   });
   return violations;
 }
 
 /** Keine einzelne Session (außer Wettkampf) länger als die Long-Run-Grenze */
-export function checkLongRun(plan: GeneratedPlan, facts: PlanFacts): Violation[] {
+export function checkLongRun(plan: ComputedPlan, facts: PlanFacts): Violation[] {
   return trainingSessions(plan)
     .filter((session) => session.distanzM > facts.longRunCapM)
     .map((session) => ({
       code: 'LONG_RUN' as const,
-      message: `Session am ${session.datum} hat ${session.distanzM} m, höchstens ${facts.longRunCapM} m sind erlaubt.`,
+      message: `Session am ${session.datum} hätte ${session.distanzM} m, höchstens ${facts.longRunCapM} m sind erlaubt. ` +
+        'Wähle für diese Session eine kleinere Rolle oder für die Woche eine geringere Entwicklung.',
     }));
 }
 
@@ -218,7 +225,7 @@ export function checkLongRun(plan: GeneratedPlan, facts: PlanFacts): Violation[]
 // ---------------------------------------------------------------------
 
 /** Bei Schmerz ab Grenzwert: keine tempo- oder interval-Sessions bis noIntensityUntil */
-export function checkPainIntensity(plan: GeneratedPlan, facts: PlanFacts): Violation[] {
+export function checkPainIntensity(plan: ComputedPlan, facts: PlanFacts): Violation[] {
   const until = facts.noIntensityUntil;
   if (!until) return [];
   return trainingSessions(plan)
@@ -239,7 +246,7 @@ export function checkPainIntensity(plan: GeneratedPlan, facts: PlanFacts): Viola
  * Der Wettkampf ist von den Grenzen ausgenommen, weil die Zielpace bei
  * ambitionierten Zielen schneller sein darf.
  */
-export function checkPaceRanges(plan: GeneratedPlan, facts: PlanFacts): Violation[] {
+export function checkPaceRanges(plan: ComputedPlan, facts: PlanFacts): Violation[] {
   const violations: Violation[] = [];
   for (const session of plan.sessions) {
     const label = `Session am ${session.datum}`;
@@ -269,7 +276,7 @@ export function checkPaceRanges(plan: GeneratedPlan, facts: PlanFacts): Violatio
 }
 
 /** easy- und long-Sessions nicht schneller als 5-km-Pace + 30 s/km */
-export function checkEasyPace(plan: GeneratedPlan, facts: PlanFacts): Violation[] {
+export function checkEasyPace(plan: ComputedPlan, facts: PlanFacts): Violation[] {
   return plan.sessions
     .filter((session) => (session.typ === 'easy' || session.typ === 'long') && session.paceMin < facts.easyFastestSPerKm)
     .map((session) => ({
@@ -295,6 +302,6 @@ export const PLAN_RULES = [
 ] as const;
 
 /** Wendet alle Regeln an; leere Liste = Plan ist gültig */
-export function validatePlan(plan: GeneratedPlan, facts: PlanFacts): Violation[] {
+export function validatePlan(plan: ComputedPlan, facts: PlanFacts): Violation[] {
   return PLAN_RULES.flatMap((rule) => rule(plan, facts));
 }

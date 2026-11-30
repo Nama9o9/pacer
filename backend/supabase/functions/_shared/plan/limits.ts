@@ -25,8 +25,35 @@ export const MAX_PHASES = 6;
 // Umfang
 // ---------------------------------------------------------------------
 
-/** Höchstens 10 % mehr Wochenumfang als der Ausgangswert bzw. die stärkste Vorwoche */
+/** Höchstens 10 % mehr Wochenumfang als die Vorwoche (Woche 1: als die Baseline) */
 export const MAX_WEEKLY_INCREASE = 0.1;
+
+/**
+ * Stufen, aus denen die KI die Entwicklung jeder Woche wählt. Der Code
+ * rechnet daraus den Wochenumfang: Umfang der Vorwoche × (1 + Stufe).
+ * VORSCHLAG, noch festzulegen. Die größte Stufe darf MAX_WEEKLY_INCREASE
+ * nicht überschreiten (per Test abgesichert).
+ */
+export const WEEK_PROGRESSIONS = {
+  entlasten: -0.2,
+  halten: 0,
+  leicht_steigern: 0.05,
+  steigern: 0.1,
+} as const;
+
+/**
+ * Gewichte, mit denen der Code den Wochenumfang auf die Sessions verteilt.
+ * Beispiel: kurz + lang in einer Woche → kurz bekommt 1/3, lang 2/3.
+ * VORSCHLAG, noch festzulegen.
+ */
+export const SESSION_ROLE_WEIGHTS = {
+  kurz: 1,
+  mittel: 1.5,
+  lang: 2,
+} as const;
+
+/** Distanzen werden auf volle 100 m abgerundet (nie aufgerundet, damit keine Grenze überschritten wird) */
+export const DISTANCE_ROUNDING_M = 100;
 
 /**
  * Untergrenze für den Ausgangs-Wochenumfang. Ohne sie dürfte jemand mit

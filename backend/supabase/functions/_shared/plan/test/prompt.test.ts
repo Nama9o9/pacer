@@ -10,13 +10,31 @@ Deno.test('toPromptContext: keine IDs im Kontext', () => {
   assertFalse(message.includes('goalId'));
 });
 
-Deno.test('toPromptContext: Wochentage fertig berechnet, Grenzen als absolute Zahlen', () => {
+Deno.test('toPromptContext: Wochen mit Datum und Wochentagen fertig vorgegeben, keine Meter-Grenzen pro Woche', () => {
   const context = toPromptContext(factsFor(FIXTURES.beginner));
 
-  assertEquals(context.erlaubteTage[0], { datum: '2026-11-24', wochentag: 'Di' });
-  assertEquals(context.grenzen.maxUmfangProWocheM, [8800, 9600, 10600, 11700]);
+  assertEquals(context.wochen.length, 4);
+  assertEquals(context.wochen[0], {
+    nr: 1,
+    von: '2026-11-23',
+    bis: '2026-11-29',
+    trainingstage: [{ datum: '2026-11-24', wochentag: 'Di' }, { datum: '2026-11-28', wochentag: 'Sa' }],
+  });
   assertEquals(context.grenzen.maxSteigerungProWocheProzent, 10);
-  assertEquals(context.grenzen.pace, { schnellsteSProKm: 370, langsamsteSProKm: 570, easyNichtSchnellerAls: 420 });
+  // plan-v2: auch die maximale Breite des Pace-Bereichs steht im Kontext
+  assertEquals(context.grenzen.pace, {
+    schnellsteSProKm: 370,
+    langsamsteSProKm: 570,
+    easyNichtSchnellerAls: 420,
+    maxBreiteSProKm: 60,
+  });
+});
+
+Deno.test('PLAN_SYSTEM_INSTRUCTION: Stufen und Rollen stammen aus den Konstanten', () => {
+  assert(PLAN_SYSTEM_INSTRUCTION.includes('"steigern" (+10 %)'));
+  assert(PLAN_SYSTEM_INSTRUCTION.includes('"entlasten" (−20 %)'));
+  assert(PLAN_SYSTEM_INSTRUCTION.includes('"lang" (Gewicht 2)'));
+  assert(PLAN_SYSTEM_INSTRUCTION.includes('Rechne deshalb selbst keine Meter aus'));
 });
 
 Deno.test('PLAN_SYSTEM_INSTRUCTION: enthält Pflichtregeln (keine Diagnosen, keine erfundenen Zahlen)', () => {

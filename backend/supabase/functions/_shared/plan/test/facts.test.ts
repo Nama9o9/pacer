@@ -1,7 +1,7 @@
 import { assertEquals, assertThrows } from '@std/assert';
 
 import { HttpError } from '../../http/errors.ts';
-import { buildPlanFacts, isoWeekdayOf, weeklyVolumeCaps } from '../facts.ts';
+import { buildPlanFacts, isoWeekdayOf, planWeeks } from '../facts.ts';
 import { toDayNumber } from '../../metrics/dates.ts';
 import { FIXTURES, factsFor } from './helpers.ts';
 
@@ -10,8 +10,16 @@ Deno.test('isoWeekdayOf: 23.11.2026 ist Montag, 22.11.2026 Sonntag', () => {
   assertEquals(isoWeekdayOf(toDayNumber('2026-11-22', 'x')), 7);
 });
 
-Deno.test('weeklyVolumeCaps: Basis × 1,1^k, abgerundet auf 100 m', () => {
-  assertEquals(weeklyVolumeCaps(8000, 4), [8800, 9600, 10600, 11700]);
+Deno.test('planWeeks: 7-Tage-Blöcke ab Start, die letzte Woche endet am Fensterende', () => {
+  const weeks = planWeeks('2026-11-23', '2026-12-02', [
+    { date: '2026-11-24', weekday: 2 },
+    { date: '2026-12-01', weekday: 2 },
+  ]);
+
+  assertEquals(weeks, [
+    { nr: 1, from: '2026-11-23', to: '2026-11-29', trainingDays: [{ date: '2026-11-24', weekday: 2 }] },
+    { nr: 2, from: '2026-11-30', to: '2026-12-02', trainingDays: [{ date: '2026-12-01', weekday: 2 }] },
+  ]);
 });
 
 Deno.test('buildPlanFacts: Anfänger – Start morgen, 4-Wochen-Fenster, Wettkampf außerhalb', () => {
@@ -27,7 +35,12 @@ Deno.test('buildPlanFacts: Anfänger – Start morgen, 4-Wochen-Fenster, Wettkam
   assertEquals(facts.trainingDays[0], { date: '2026-11-24', weekday: 2 });
   assertEquals(facts.trainingDays[1], { date: '2026-11-28', weekday: 6 });
   assertEquals(facts.baseWeeklyVolumeM, 8000);
-  assertEquals(facts.weeklyVolumeCapsM, [8800, 9600, 10600, 11700]);
+  assertEquals(facts.weeks.map((week) => [week.nr, week.from, week.to, week.trainingDays.length]), [
+    [1, '2026-11-23', '2026-11-29', 2],
+    [2, '2026-11-30', '2026-12-06', 2],
+    [3, '2026-12-07', '2026-12-13', 2],
+    [4, '2026-12-14', '2026-12-20', 2],
+  ]);
   assertEquals(facts.longRunCapM, 5500);
   assertEquals(facts.pace5kSPerKm, 390);
   assertEquals(facts.paceFastestSPerKm, 370);
@@ -43,7 +56,8 @@ Deno.test('buildPlanFacts: Wettkampf in 3 Wochen – Fenster endet am Wettkampft
 
   assertEquals(facts.raceInWindow, true);
   assertEquals(facts.windowEnd, '2026-12-13');
-  assertEquals(facts.weeklyVolumeCapsM.length, 3);
+  assertEquals(facts.weeks.length, 3);
+  assertEquals(facts.weeks[2].to, '2026-12-13');
   // Di, Do, Sa, So in 3 Wochen = 12 Tage, ohne den Wettkampf-Sonntag 11
   assertEquals(facts.trainingDays.length, 11);
   assertEquals(facts.trainingDays.some((day) => day.date === '2026-12-13'), false);
