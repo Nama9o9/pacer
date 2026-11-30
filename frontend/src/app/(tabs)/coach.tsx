@@ -1,10 +1,10 @@
 import { useFocusEffect } from 'expo-router';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
+  Keyboard,
   KeyboardAvoidingView,
-  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -41,6 +41,12 @@ export default function CoachScreen() {
   const [pending, setPending] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const listRef = useRef<FlatList<ChatMessage>>(null);
+
+  // Öffnet sich die Tastatur, bleibt die letzte Nachricht sichtbar
+  useEffect(() => {
+    const subscription = Keyboard.addListener('keyboardDidShow', () => listRef.current?.scrollToEnd({ animated: true }));
+    return () => subscription.remove();
+  }, []);
 
   const loadHistory = useCallback(async () => {
     try {
@@ -106,11 +112,12 @@ export default function CoachScreen() {
   return (
     // Unten kein Safe-Area-Abstand: Die Tab-Leiste liegt darunter und übernimmt den Rand
     <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
-      <KeyboardAvoidingView
-        style={styles.flex}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        keyboardVerticalOffset={Platform.OS === 'ios' ? 8 : 0}
-      >
+      {/*
+        'padding' auch auf Android: Expo SDK 58 läuft dort immer edge-to-edge,
+        das Fenster wird beim Öffnen der Tastatur nicht mehr verkleinert.
+        Ohne Ausgleich läge das Eingabefeld unter der Tastatur.
+      */}
+      <KeyboardAvoidingView style={styles.flex} behavior="padding">
         <View style={styles.header}>
           <Text style={styles.title}>Coach</Text>
           <Text style={styles.subtitle}>Fragen zu deinem Training, deinem Plan und deinen Läufen</Text>
