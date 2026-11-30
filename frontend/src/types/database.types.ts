@@ -246,8 +246,44 @@ export type Database = {
           },
         ]
       }
+      coach_conversations: {
+        Row: {
+          coach_conversation_id: string
+          created_at: string
+          last_message_at: string
+          title: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          coach_conversation_id?: string
+          created_at?: string
+          last_message_at?: string
+          title: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          coach_conversation_id?: string
+          created_at?: string
+          last_message_at?: string
+          title?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "coach_conversations_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["user_id"]
+          },
+        ]
+      }
       coach_messages: {
         Row: {
+          coach_conversation_id: string
           coach_message_id: string
           content: string
           created_at: string
@@ -256,6 +292,7 @@ export type Database = {
           user_id: string
         }
         Insert: {
+          coach_conversation_id: string
           coach_message_id?: string
           content: string
           created_at?: string
@@ -264,6 +301,7 @@ export type Database = {
           user_id: string
         }
         Update: {
+          coach_conversation_id?: string
           coach_message_id?: string
           content?: string
           created_at?: string
@@ -272,6 +310,13 @@ export type Database = {
           user_id?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "coach_messages_conversation_fkey"
+            columns: ["coach_conversation_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "coach_conversations"
+            referencedColumns: ["coach_conversation_id", "user_id"]
+          },
           {
             foreignKeyName: "coach_messages_user_id_fkey"
             columns: ["user_id"]
@@ -645,6 +690,14 @@ export type Database = {
           p_target_time_s: number
         }
         Returns: string
+      }
+      delete_coach_conversation: {
+        Args: { p_coach_conversation_id: string }
+        Returns: undefined
+      }
+      rename_coach_conversation: {
+        Args: { p_coach_conversation_id: string; p_title: string }
+        Returns: undefined
       }
       save_checkin: {
         Args: {
