@@ -30,6 +30,11 @@ export function useProfile(): ProfileData {
           if (error) setGoalState({ status: 'error' });
           else if (!data) setGoalState({ status: 'missing' });
           else setGoalState({ status: 'ready', goal: data });
+        })
+        // Netzwerkfehler kommen je nach Plattform als Exception statt als error-Objekt.
+        // Ohne catch bliebe die Karte sonst dauerhaft im Ladezustand (wie in useTodayData).
+        .catch(() => {
+          if (isCurrent) setGoalState({ status: 'error' });
         });
 
       return () => {
