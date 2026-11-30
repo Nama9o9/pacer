@@ -5,6 +5,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 import type { BodyLocation, Feasibility, PlanInput } from '../_shared/plan/mod.ts';
+import { loadRecentPains, type PainRow } from '../_shared/supabase/pains.ts';
 
 export type PlanReader = {
   /** Anzahl der Plan-Generierungen des Users seit sinceIso (für das Tageslimit) */
@@ -30,7 +31,6 @@ type BaselineRow = {
   running_since_months: number;
   available_days: number[];
 };
-type PainRow = { location: string; level: number; checkin_id: string | null };
 type ActivityRow = { started_at: string; distance_m: number; duration_s: number };
 
 /** Datenbankzeilen → PlanInput (ohne heute); reine Funktion */
@@ -106,25 +106,12 @@ export function createPlanReader(supabase: SupabaseClient): PlanReader {
       const baseline = check(baselineResult, 'baselines') as BaselineRow | null;
       if (!goal || !baseline) return null;
 
-      const [onboardingPains, checkinPains, activities] = await Promise.all([
-        supabase.from('pain_reports').select('location, level, checkin_id').eq('baseline_id', baseline.baseline_id),
-        supabase
-          .from('pain_reports')
-          .select('location, level, checkin_id')
-          .not('checkin_id', 'is', null)
-          .gte('created_at', painSinceIso),
+      const [pains, activities] = await Promise.all([
+        loadRecentPains(supabase, baseline.baseline_id, painSinceIso),
         supabase.from('activities').select('started_at, distance_m, duration_s').gte('started_at', activitiesSinceIso),
       ]);
 
-      return toPlanInput(
-        goal,
-        baseline,
-        [
-          ...((check(onboardingPains, 'pain_reports') ?? []) as PainRow[]),
-          ...((check(checkinPains, 'pain_reports') ?? []) as PainRow[]),
-        ],
-        (check(activities, 'activities') ?? []) as ActivityRow[],
-      );
+      return toPlanInput(goal, baseline, pains, (check(activities, 'activities') ?? []) as ActivityRow[]);
     },
   };
 }
