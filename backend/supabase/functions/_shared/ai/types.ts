@@ -24,7 +24,7 @@ export type FunctionCall = {
 export type ThinkingLevel = 'minimal' | 'low' | 'medium' | 'high';
 
 export type GeminiOptions = {
-  /** Kurzer Name des Aufrufers für die Logs, z. B. 'ai-ping' */
+  /** Kurzer Name des Aufrufers für die Logs, z. B. 'coach-chat' */
   label: string;
   systemInstruction: string;
   messages: ChatMessage[];
