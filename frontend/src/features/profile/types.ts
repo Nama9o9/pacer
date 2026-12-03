@@ -13,7 +13,17 @@ export type ProfileSettings = {
   strava_connected: boolean;
 };
 
+/** Ladezustand des Ziels; die Einstellungen stehen immer sofort bereit */
+export type ProfileGoalState =
+  | { status: 'loading' }
+  | { status: 'error' }
+  /** Kein aktives Ziel in der Datenbank */
+  | { status: 'missing' }
+  | { status: 'ready'; goal: ProfileGoal };
+
 export type ProfileData = {
-  goal: ProfileGoal;
+  goalState: ProfileGoalState;
   settings: ProfileSettings;
+  /** Ziel neu laden, z. B. nach einem Fehler */
+  reload: () => void;
 };
