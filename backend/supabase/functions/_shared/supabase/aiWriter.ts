@@ -18,11 +18,12 @@
  *      Request-Body. Der Writer setzt sie selbst und überschreibt jeden Wert,
  *      der in den Zeilen steht.
  *   2. Nur die Tabellen für KI-Ausgaben und das Aufruf-Protokoll
- *      ai_requests sind erlaubt (AI_WRITABLE_TABLES), dazu der RPC
- *      save_generated_plan für das atomare Speichern eines Plans.
+ *      ai_requests sind erlaubt (AI_WRITABLE_TABLES), dazu die RPCs
+ *      save_generated_plan (Plan atomar speichern) und save_plan_review
+ *      (geprüfte Ist-Soll-Bewertung speichern).
  *   3. Nur Einfügen. Lesen läuft über den User-Client (RLS greift),
- *      Statuswechsel des Users über die RPCs activate_training_plan und
- *      set_session_status.
+ *      Statuswechsel des Users über die RPCs activate_training_plan,
+ *      set_session_status, accept_plan_review und reject_plan_review.
  *
  * Den Admin-Client nur über createAiWriter benutzen und nirgends sonst
  * weitergeben.
@@ -48,6 +49,18 @@ export type RowWithoutUser = Record<string, unknown> & { user_id?: never };
 /** Metadaten eines generierten Plans */
 export type PlanMeta = { promptVersion: string; model: string | null };
 
+/** Eine geprüfte Bewertung für den RPC save_plan_review */
+export type PlanReviewRecord = {
+  trainingPlanId: string;
+  checkinId: string;
+  action: 'adjust_plan' | 'give_tip' | 'no_action';
+  message: string;
+  /** Format von ComputedChange (_shared/review/changes.ts), leer außer bei adjust_plan */
+  changes: unknown[];
+  promptVersion: string;
+  model: string | null;
+};
+
 export type AiWriter = {
   /** Fügt Zeilen für den angemeldeten User ein und gibt die gespeicherten Zeilen zurück */
   insert(table: AiWritableTable, rows: RowWithoutUser[]): Promise<Record<string, unknown>[]>;
@@ -57,6 +70,11 @@ export type AiWriter = {
    * payload im Format von toSavePayload (_shared/plan/generate.ts).
    */
   saveGeneratedPlan(goalId: string, payload: Record<string, unknown>, meta: PlanMeta): Promise<string>;
+  /**
+   * Speichert eine geprüfte Bewertung (RPC save_plan_review) und gibt die
+   * plan_review_id zurück. adjust_plan wird als 'pending' gespeichert.
+   */
+  savePlanReview(record: PlanReviewRecord): Promise<string>;
 };
 
 /** Client mit Secret Key (umgeht RLS). Nur für createAiWriter gedacht. */
@@ -103,6 +121,23 @@ export function createAiWriter(admin: SupabaseClient, userId: string): AiWriter 
       });
       if (error || typeof data !== 'string') {
         throw new Error(`Speichern des Plans fehlgeschlagen (${error?.code ?? 'keine ID'}: ${error?.message ?? ''}).`);
+      }
+      return data;
+    },
+
+    async savePlanReview(record) {
+      const { data, error } = await admin.rpc('save_plan_review', {
+        p_user_id: userId,
+        p_training_plan_id: record.trainingPlanId,
+        p_checkin_id: record.checkinId,
+        p_action: record.action,
+        p_message: record.message,
+        p_changes: record.changes,
+        p_prompt_version: record.promptVersion,
+        p_ai_model: record.model,
+      });
+      if (error || typeof data !== 'string') {
+        throw new Error(`Speichern der Bewertung fehlgeschlagen (${error?.code ?? 'keine ID'}: ${error?.message ?? ''}).`);
       }
       return data;
     },

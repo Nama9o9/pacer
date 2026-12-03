@@ -22,7 +22,13 @@ export type AppErrorCode =
   /** Chat-Nachricht leer oder zu lang */
   | 'MESSAGE_INVALID'
   /** Unterhaltung gibt es nicht (oder sie gehört einem anderen User) */
-  | 'CONVERSATION_NOT_FOUND';
+  | 'CONVERSATION_NOT_FOUND'
+  /** Check-in gibt es nicht (oder er gehört einem anderen User) */
+  | 'CHECKIN_NOT_FOUND'
+  /** Tageslimit für Ist-Soll-Bewertungen erreicht */
+  | 'REVIEW_LIMIT_REACHED'
+  /** Rückmeldung des Coachs gibt es nicht (oder sie gehört einem anderen User) */
+  | 'REVIEW_NOT_FOUND';
 
 /** HTTP-Status und verständliche Meldung für die App je Fehlercode */
 export const ERROR_INFO: Record<AppErrorCode, { status: number; message: string }> = {
@@ -49,6 +55,18 @@ export const ERROR_INFO: Record<AppErrorCode, { status: number; message: string 
   CONVERSATION_NOT_FOUND: {
     status: 404,
     message: 'Diesen Chat gibt es nicht mehr. Starte einfach einen neuen.',
+  },
+  CHECKIN_NOT_FOUND: {
+    status: 404,
+    message: 'Diesen Check-in haben wir nicht gefunden.',
+  },
+  REVIEW_LIMIT_REACHED: {
+    status: 429,
+    message: 'Der Coach hat deine Läufe heute schon mehrmals ausgewertet. Morgen schaut er wieder drauf.',
+  },
+  REVIEW_NOT_FOUND: {
+    status: 404,
+    message: 'Diese Rückmeldung des Coachs haben wir nicht gefunden. Stell deine Frage einfach im Chat.',
   },
   MESSAGE_INVALID: {
     status: 400,
