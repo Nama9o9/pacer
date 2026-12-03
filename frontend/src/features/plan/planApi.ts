@@ -1,6 +1,7 @@
 import { invokeFunction, type ApiFailure } from '@/utils/edgeFunctions';
-import { FUNCTION_NETWORK_ERROR, toPlanView, type PlanView } from '@/utils/plan';
+import { FUNCTION_NETWORK_ERROR, toPlanView, type PlanRun, type PlanView } from '@/utils/plan';
 import { supabase } from '@/utils/supabase';
+import { parseIsoDate } from '@/utils/today';
 
 /**
  * Lädt den neuesten Plan mit diesem Status samt Phasen und Sessions.
@@ -35,6 +36,22 @@ export async function loadPlan(status: 'active' | 'draft'): Promise<PlanView | n
   if (sessions.error) throw sessions.error;
 
   return toPlanView(plan, phases.data, sessions.data);
+}
+
+/**
+ * Lädt alle eingetragenen Läufe ab dem Planstart („JJJJ-MM-TT“, 0:00 Uhr lokale Zeit).
+ * Wirft bei Datenbankfehlern. RLS liefert nur Läufe des eingeloggten Nutzers.
+ */
+export async function loadRunsSince(startDate: string): Promise<PlanRun[]> {
+  const start = parseIsoDate(startDate);
+  start.setHours(0, 0, 0, 0);
+  const { data, error } = await supabase
+    .from('activities')
+    .select('started_at, distance_m, duration_s')
+    .gte('started_at', start.toISOString())
+    .order('started_at');
+  if (error) throw error;
+  return data;
 }
 
 /**

@@ -1,7 +1,7 @@
 import type { Tables } from '@/types/database.types';
 import { formatKm } from '@/utils/activities';
 import { daysUntil, isoWeekday, parseIsoDate } from '@/utils/today';
-import { formatPace } from '@/utils/validation';
+import { formatPace, toIsoDate } from '@/utils/validation';
 
 /**
  * Reine Funktionen für den Trainingsplan: Datenbankzeilen → Anzeige.
@@ -36,6 +36,8 @@ export type PlanView = {
   planId: string;
   status: PlanRow['status'];
   rationale: string | null;
+  /** Erster Tag des Plans (Beginn der ersten Phase, sonst erste Session), null ohne beides */
+  startDate: string | null;
   phases: PlanPhaseRow[];
   weeks: PlanWeekView[];
 };
@@ -115,6 +117,7 @@ export function toPlanView(plan: PlanRow, phases: readonly PlanPhaseRow[], sessi
     planId: plan.training_plan_id,
     status: plan.status,
     rationale: plan.rationale,
+    startDate: startDate ?? null,
     phases: sortedPhases,
     weeks: startDate ? groupSessionsByWeek(sortedSessions, startDate) : [],
   };
@@ -128,6 +131,86 @@ export function sessionOnDate(sessions: readonly PlanSessionRow[], isoDate: stri
 /** Die Phase, in der ein Tag liegt, sonst null */
 export function phaseOnDate(phases: readonly PlanPhaseRow[], isoDate: string): PlanPhaseRow | null {
   return phases.find((phase) => phase.start_date <= isoDate && isoDate <= phase.end_date) ?? null;
+}
+
+// ---------------------------------------------------------------------
+// Soll und Ist
+// ---------------------------------------------------------------------
+
+export type PlanRun = Pick<Tables<'activities'>, 'started_at' | 'distance_m' | 'duration_s'>;
+
+/** Summe aller Läufe eines Tages */
+export type DayActual = { distanceM: number; durationS: number; runCount: number };
+
+/**
+ * Ein Eintrag in einer Planwoche:
+ * - session: geplante Einheit; actual = Läufe des Tages (nur bis heute, sonst null)
+ * - extra: Lauf an einem Tag ohne geplante Einheit (oder an einem Ruhetag)
+ * Nur Fakten, keine Bewertung der Abweichung.
+ */
+export type PlanDayItem =
+  | { kind: 'session'; date: string; session: PlanSessionRow; actual: DayActual | null }
+  | { kind: 'extra'; date: string; actual: DayActual };
+
+export type PlanWeekWithActuals = Omit<PlanWeekView, 'sessions'> & { items: PlanDayItem[] };
+
+/** Läufe nach lokalem Kalendertag („JJJJ-MM-TT“) zusammengefasst */
+function actualsByDate(runs: readonly PlanRun[]): Map<string, DayActual> {
+  const byDate = new Map<string, DayActual>();
+  for (const run of runs) {
+    const date = toIsoDate(new Date(run.started_at));
+    const current = byDate.get(date) ?? { distanceM: 0, durationS: 0, runCount: 0 };
+    byDate.set(date, {
+      distanceM: current.distanceM + run.distance_m,
+      durationS: current.durationS + run.duration_s,
+      runCount: current.runCount + 1,
+    });
+  }
+  return byDate;
+}
+
+/**
+ * Planwochen mit Soll und Ist. Läufe zählen ab dem Planstart bis heute.
+ * Läufe an Tagen ohne Einheit werden Extra-Läufe in der passenden Planwoche;
+ * gibt es die Woche noch nicht (keine Einheiten darin), wird sie angelegt.
+ * Verändert die Eingaben nicht.
+ */
+export function weeksWithActuals(
+  weeks: readonly PlanWeekView[],
+  startDate: string | null,
+  runs: readonly PlanRun[],
+  today: string,
+): PlanWeekWithActuals[] {
+  if (!startDate) return [];
+  const byDate = actualsByDate(runs);
+  const actualOn = (date: string) => (date >= startDate && date <= today ? byDate.get(date) ?? null : null);
+
+  const result = new Map<number, PlanWeekWithActuals>();
+  const coveredDates = new Set<string>();
+  for (const week of weeks) {
+    const items: PlanDayItem[] = week.sessions.map((session) => {
+      const isRest = session.session_type === 'rest';
+      if (!isRest) coveredDates.add(session.session_date);
+      return { kind: 'session', date: session.session_date, session, actual: isRest ? null : actualOn(session.session_date) };
+    });
+    result.set(week.nr, { nr: week.nr, from: week.from, to: week.to, items });
+  }
+
+  for (const date of byDate.keys()) {
+    const actual = actualOn(date);
+    if (!actual || coveredDates.has(date)) continue;
+    const index = Math.floor(daysBetween(startDate, date) / 7);
+    const from = addDays(startDate, index * 7);
+    const week = result.get(index + 1) ?? { nr: index + 1, from, to: addDays(from, 6), items: [] };
+    week.items.push({ kind: 'extra', date, actual });
+    result.set(index + 1, week);
+  }
+
+  // Nach Datum; am selben Tag steht die Einheit vor dem Extra-Lauf
+  const order = (item: PlanDayItem) => `${item.date}-${item.kind === 'session' ? 0 : 1}`;
+  return [...result.values()]
+    .map((week) => ({ ...week, items: [...week.items].sort((a, b) => order(a).localeCompare(order(b))) }))
+    .sort((a, b) => a.nr - b.nr);
 }
 
 // ---------------------------------------------------------------------

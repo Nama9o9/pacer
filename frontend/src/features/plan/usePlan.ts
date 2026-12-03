@@ -1,15 +1,25 @@
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 
-import type { PlanView } from '@/utils/plan';
+import type { PlanRun, PlanView } from '@/utils/plan';
 
-import { loadPlan } from './planApi';
+import { loadPlan, loadRunsSince } from './planApi';
 
 export type PlanState =
   | { status: 'loading' }
   | { status: 'error' }
-  /** plan ist null, wenn es keinen Plan mit diesem Status gibt */
-  | { status: 'ready'; plan: PlanView | null };
+  /**
+   * plan ist null, wenn es keinen Plan mit diesem Status gibt.
+   * runs: Läufe ab dem Planstart für Soll/Ist, nur beim aktiven Plan (sonst leer).
+   */
+  | { status: 'ready'; plan: PlanView | null; runs: PlanRun[] };
+
+/** Plan und, beim aktiven Plan, die Läufe ab Planstart */
+async function loadPlanWithRuns(planStatus: 'active' | 'draft'): Promise<{ plan: PlanView | null; runs: PlanRun[] }> {
+  const plan = await loadPlan(planStatus);
+  const runs = planStatus === 'active' && plan?.startDate ? await loadRunsSince(plan.startDate) : [];
+  return { plan, runs };
+}
 
 /**
  * Lädt den neuesten Plan mit dem angegebenen Status (aktiv oder Entwurf).
@@ -24,9 +34,9 @@ export function usePlan(planStatus: 'active' | 'draft'): PlanState & { reload: (
       let isCurrent = true;
       setState((prev) => (prev.status === 'ready' ? prev : { status: 'loading' }));
 
-      loadPlan(planStatus)
-        .then((plan) => {
-          if (isCurrent) setState({ status: 'ready', plan });
+      loadPlanWithRuns(planStatus)
+        .then(({ plan, runs }) => {
+          if (isCurrent) setState({ status: 'ready', plan, runs });
         })
         // Netzwerk- und Datenbankfehler: „Erneut versuchen“ statt Absturz
         .catch(() => {
