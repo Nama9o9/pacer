@@ -46,14 +46,20 @@ export async function loadMessages(conversationId: string): Promise<ChatMessage[
 
 /**
  * Schickt eine Nachricht an den Coach (Edge Function coach-chat).
- * Ohne conversationId startet ein neuer Chat. Zurück kommen der Chat sowie
- * die gespeicherte Frage und die Antwort; die App schreibt nie selbst.
+ * Ohne conversationId startet ein neuer Chat; mit planReviewId beginnt er mit dieser
+ * Rückmeldung des Coachs (Frage zu einem Tipp auf „Heute“). Zurück kommen der Chat
+ * sowie alle gespeicherten Nachrichten; die App schreibt nie selbst.
  */
 export async function sendMessage(
   message: string,
   conversationId: string | null,
+  planReviewId: string | null = null,
 ): Promise<{ ok: true; conversation: Pick<ChatConversation, 'coach_conversation_id' | 'title'>; messages: ChatMessage[] } | ApiFailure> {
-  const body = conversationId ? { message, conversation_id: conversationId } : { message };
+  const body = conversationId
+    ? { message, conversation_id: conversationId }
+    : planReviewId
+      ? { message, plan_review_id: planReviewId }
+      : { message };
   const result = await invokeFunction<{
     conversation: Pick<ChatConversation, 'coach_conversation_id' | 'title'>;
     messages: ChatMessage[];

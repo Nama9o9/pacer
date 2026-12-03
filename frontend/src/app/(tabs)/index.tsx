@@ -1,9 +1,13 @@
+import { useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { RetryScreen } from '@/components/RetryScreen';
 import { CardLayout, MaxContentWidth, Palette } from '@/constants/theme';
+import { AskCoachDialog } from '@/features/review/AskCoachDialog';
+import { ReviewCard } from '@/features/review/ReviewCard';
+import { usePlanReview } from '@/features/review/usePlanReview';
 import { GoalHeroCard } from '@/features/today/GoalHeroCard';
 import { TodayCard } from '@/features/today/TodayCard';
 import { useTodayData } from '@/features/today/useTodayData';
@@ -20,6 +24,7 @@ import {
   runsOnDay,
   sumRuns,
 } from '@/utils/today';
+import type { PlanReview } from '@/utils/review';
 
 /**
  * Screen „Heute“: Ziel, heutiger Tag und Woche auf einen Blick.
@@ -27,6 +32,16 @@ import {
  */
 export default function TodayScreen() {
   const data = useTodayData();
+  // Nach dem Annehmen eines Vorschlags „Heute“ neu laden: heutige Einheit und Woche können sich geändert haben
+  const planReview = usePlanReview(data.reload);
+  // Rückmeldung, über die gerade im Popup gesprochen werden soll
+  const [askingAbout, setAskingAbout] = useState<PlanReview | null>(null);
+
+  function handleAskCoach(review: PlanReview, question: string) {
+    setAskingAbout(null);
+    // Coach-Tab startet damit einen neuen Chat, oben steht die Rückmeldung
+    router.navigate({ pathname: '/coach', params: { ask: question, review: review.plan_review_id, tip: review.message } });
+  }
 
   if (data.status === 'loading') {
     return (
@@ -73,6 +88,22 @@ export default function TodayScreen() {
           todayRunSummary={todayTotal && formatRunSummary(todayTotal.distanceM, todayTotal.durationS)}
           onAddRun={() => router.push('/run/new')}
           onCreatePlan={() => router.push('/plan/create')}
+        />
+        {planReview.review && (
+          <ReviewCard
+            review={planReview.review}
+            busy={planReview.busy}
+            error={planReview.error}
+            onAccept={planReview.accept}
+            onReject={planReview.reject}
+            onAskCoach={() => setAskingAbout(planReview.review)}
+          />
+        )}
+        <AskCoachDialog
+          key={askingAbout?.plan_review_id ?? 'closed'}
+          review={askingAbout}
+          onCancel={() => setAskingAbout(null)}
+          onAsk={(question) => askingAbout && handleAskCoach(askingAbout, question)}
         />
         <WeekStrip
           week={buildWeek(now, baseline.available_days, runDays)}
