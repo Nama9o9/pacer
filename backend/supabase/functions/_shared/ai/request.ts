@@ -111,6 +111,9 @@ export function buildRequestBody(options: GeminiOptions): Record<string, unknown
         })),
       },
     ];
+    if (options.functionCallingMode) {
+      body.toolConfig = { functionCallingConfig: { mode: options.functionCallingMode } };
+    }
   }
 
   return body;
