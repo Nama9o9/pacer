@@ -33,11 +33,13 @@ export type TodayDataState =
       hasActivePlan: boolean;
       /** Geplante Session für heute aus dem aktiven Plan, null an Ruhetagen oder ohne Plan */
       todaySession: PlanSessionRow | null;
+      /** Sessions des aktiven Plans in dieser Woche (Mo–So), null ohne aktiven Plan */
+      weekSessions: PlanSessionRow[] | null;
     };
 
 /**
- * Lädt aktives Ziel, neueste Laufbasis, die Läufe dieser Woche und die heutige
- * Session aus dem aktiven Plan für „Heute“.
+ * Lädt aktives Ziel, neueste Laufbasis, die Läufe dieser Woche und die Sessions
+ * dieser Woche aus dem aktiven Plan für „Heute“.
  * Lädt jedes Mal neu, wenn der Screen in den Fokus kommt, z. B. nach dem Eintragen eines Laufs.
  * Ziel und Basis sind nur über user_id verbunden; complete_onboarding legt beide
  * gemeinsam an, daher gehört die neueste Basis zum aktiven Ziel.
@@ -78,13 +80,14 @@ export function useTodayData(): TodayDataState & { reload: () => void } {
           .order('started_at'),
         supabase.from('profiles').select('display_name').maybeSingle(),
         supabase.from('training_plans').select('training_plan_id').eq('status', 'active').maybeSingle(),
-        // Sessions von heute aus allen Plänen; unten wird die des aktiven Plans gewählt
+        // Sessions dieser Woche aus allen Plänen; unten werden die des aktiven Plans gewählt
         supabase
           .from('plan_sessions')
           .select(
             'training_plan_id, plan_session_id, session_date, session_type, target_distance_m, target_duration_s, target_pace_min_s_per_km, target_pace_max_s_per_km, description, status',
           )
-          .eq('session_date', todayIso),
+          .gte('session_date', toIsoDate(start))
+          .lt('session_date', toIsoDate(end)),
       ]).then(([goalResult, baselineResult, runsResult, profileResult, planResult, sessionsResult]) => {
         if (!isCurrent) return;
 
@@ -94,7 +97,8 @@ export function useTodayData(): TodayDataState & { reload: () => void } {
           setState({ status: 'missing' });
         } else {
           const activePlanId = planResult.data?.training_plan_id ?? null;
-          const todaySession = sessionsResult.data.find((session) => session.training_plan_id === activePlanId) ?? null;
+          const weekSessions = sessionsResult.data.filter((session) => session.training_plan_id === activePlanId);
+          const todaySession = weekSessions.find((session) => session.session_date === todayIso) ?? null;
           setState({
             status: 'ready',
             goal: goalResult.data,
@@ -105,6 +109,7 @@ export function useTodayData(): TodayDataState & { reload: () => void } {
             displayName: profileResult.data?.display_name ?? null,
             hasActivePlan: activePlanId !== null,
             todaySession,
+            weekSessions: activePlanId !== null ? weekSessions : null,
           });
         }
       })

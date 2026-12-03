@@ -14,6 +14,7 @@ import {
   runsOnDay,
   sumRuns,
   weekBounds,
+  weekTrainingDays,
 } from '@/utils/today';
 
 // Feste Daten statt new Date(), damit die Tests jeden Tag gleich laufen
@@ -241,5 +242,24 @@ describe('runsOnDay und sumRuns', () => {
   it('summiert Distanz und Dauer', () => {
     expect(sumRuns([run(FRIDAY, 3000, 900), run(FRIDAY, 8500, 3130)])).toEqual({ distanceM: 11500, durationS: 4030 });
     expect(sumRuns([])).toBeNull();
+  });
+});
+
+describe('weekTrainingDays', () => {
+  // Woche von FRIDAY: Mo 09.11. bis So 15.11.2026
+  const session = (session_date: string, session_type: 'easy' | 'long' | 'rest' = 'easy') => ({ session_date, session_type });
+
+  it('nimmt mit aktivem Plan die Tage der geplanten Einheiten, nicht die Onboarding-Tage', () => {
+    const sessions = [session('2026-11-10'), session('2026-11-14', 'long')];
+    expect(weekTrainingDays(FRIDAY, [1, 3, 5], sessions)).toEqual([2, 6]);
+  });
+
+  it('ignoriert Ruhetage und Einheiten anderer Wochen', () => {
+    const sessions = [session('2026-11-08'), session('2026-11-11', 'rest'), session('2026-11-12'), session('2026-11-16')];
+    expect(weekTrainingDays(FRIDAY, [1, 3, 5], sessions)).toEqual([4]);
+  });
+
+  it('ohne aktiven Plan gelten die verfügbaren Tage aus dem Onboarding', () => {
+    expect(weekTrainingDays(FRIDAY, [1, 3, 5], null)).toEqual([1, 3, 5]);
   });
 });

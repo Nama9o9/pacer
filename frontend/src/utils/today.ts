@@ -118,6 +118,27 @@ export function buildWeek(
   });
 }
 
+/**
+ * ISO-Wochentage, die in der Wochenleiste als Trainingstag gelten.
+ * Mit aktivem Plan sind das die Tage seiner Einheiten in dieser Woche
+ * (ohne Ruhetage), sonst die verfügbaren Tage aus dem Onboarding.
+ * planSessions: Einheiten des aktiven Plans, null ohne aktiven Plan.
+ */
+export function weekTrainingDays(
+  today: Date,
+  availableDays: readonly number[],
+  planSessions: readonly Pick<Tables<'plan_sessions'>, 'session_date' | 'session_type'>[] | null,
+): number[] {
+  if (planSessions === null) return [...availableDays];
+  const { start, end } = weekBounds(today);
+  const days = planSessions
+    .filter((session) => session.session_type !== 'rest')
+    .map((session) => parseIsoDate(session.session_date))
+    .filter((date) => date >= start && date < end)
+    .map(isoWeekday);
+  return [...new Set(days)].sort((a, b) => a - b);
+}
+
 /** Beginn (Montag 0:00) und Ende (nächster Montag 0:00) der Woche in lokaler Zeit */
 export function weekBounds(today: Date): { start: Date; end: Date } {
   const mondayOffset = isoWeekday(today) - 1;

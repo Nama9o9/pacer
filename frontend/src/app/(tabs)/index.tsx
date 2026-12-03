@@ -23,6 +23,7 @@ import {
   runDaysInWeek,
   runsOnDay,
   sumRuns,
+  weekTrainingDays,
 } from '@/utils/today';
 import type { PlanReview } from '@/utils/review';
 
@@ -65,7 +66,7 @@ export default function TodayScreen() {
   }
 
   // Zeitpunkt des Ladens gilt als „jetzt“, damit alle Karten denselben Tag nutzen
-  const { goal, baseline, weekRuns, loadedAt: now, displayName, hasActivePlan, todaySession } = data;
+  const { goal, baseline, weekRuns, loadedAt: now, displayName, hasActivePlan, todaySession, weekSessions } = data;
   const todayTotal = sumRuns(runsOnDay(now, weekRuns));
   const runDays = runDaysInWeek(now, weekRuns.map((run) => run.started_at));
 
@@ -106,7 +107,7 @@ export default function TodayScreen() {
           onAsk={(question) => askingAbout && handleAskCoach(askingAbout, question)}
         />
         <WeekStrip
-          week={buildWeek(now, baseline.available_days, runDays)}
+          week={buildWeek(now, weekTrainingDays(now, baseline.available_days, weekSessions), runDays)}
           onOpenPlan={() => router.push('/plan')}
         />
 
