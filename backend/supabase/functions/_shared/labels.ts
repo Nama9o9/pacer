@@ -32,3 +32,27 @@ export const SESSION_STATUS_LABELS: Record<string, string> = {
   completed: 'erledigt',
   skipped: 'ausgelassen',
 };
+
+/** Aktionen der Ist-Soll-Bewertung wie im Enum public.plan_review_action */
+export const REVIEW_ACTION_LABELS: Record<string, string> = {
+  adjust_plan: 'Vorschlag, den Plan zu ändern',
+  give_tip: 'Tipp',
+  no_action: 'Alles im Rahmen',
+};
+
+/** Status eines Vorschlags wie im Enum public.plan_review_status */
+export const REVIEW_STATUS_LABELS: Record<string, string> = {
+  pending: 'offen, der Läufer hat noch nicht entschieden',
+  accepted: 'vom Läufer übernommen',
+  rejected: 'vom Läufer abgelehnt',
+  superseded: 'durch einen neueren Vorschlag abgelöst',
+};
+
+/** Änderungsarten eines Vorschlags (siehe review/limits.ts) */
+export const REVIEW_CHANGE_LABELS: Record<string, string> = {
+  kuerzen_leicht: 'etwas kürzer',
+  kuerzen_stark: 'deutlich kürzer',
+  verlaengern: 'etwas länger',
+  lockerer: 'lockerer',
+  streichen: 'gestrichen',
+};

@@ -3,6 +3,7 @@ import { useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
+  Alert,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -16,6 +17,7 @@ import { CardLayout, Palette } from '@/constants/theme';
 import { PainPicker } from '@/features/checkin/PainPicker';
 import { saveCheckin } from '@/features/checkin/saveCheckin';
 import { ScaleSelector } from '@/features/checkin/ScaleSelector';
+import { requestReview } from '@/features/review/reviewApi';
 import {
   createEmptyCheckinForm,
   FIVE_POINT_VALUES,
@@ -33,6 +35,8 @@ export default function CheckinScreen() {
   const [form, setForm] = useState<CheckinForm>(createEmptyCheckinForm);
   const [showErrors, setShowErrors] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  // Nach dem Speichern wertet der Coach den Lauf aus (Ist gegen Soll); das dauert einige Sekunden
+  const [isReviewing, setIsReviewing] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
   // Fehler erst nach dem ersten Speicherversuch zeigen
@@ -62,7 +66,18 @@ export default function CheckinScreen() {
       setIsSaving(false);
       return;
     }
-    router.back();
+
+    setIsReviewing(true);
+    const review = await requestReview(result.checkinId);
+    if (review.ok) {
+      // „Heute“ lädt beim Zurückkehren neu und zeigt die Rückmeldung des Coachs
+      router.back();
+      return;
+    }
+    // Der Check-in ist gespeichert; nur die Auswertung hat nicht geklappt
+    Alert.alert('Auswertung nicht möglich', `${review.message} Dein Check-in ist gespeichert.`, [
+      { text: 'OK', onPress: () => router.back() },
+    ]);
   }
 
   return (
@@ -70,7 +85,15 @@ export default function CheckinScreen() {
       <KeyboardAvoidingView style={styles.flex} behavior="padding">
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           {/* Der Lauf ist schon gespeichert, der Check-in ist freiwillig */}
-          <Pressable onPress={() => router.back()} hitSlop={12} accessibilityRole="button" style={styles.skip}>
+          {/* Während Speichern und Auswertung gesperrt, sonst würde danach ein zweites Mal zurück navigiert */}
+          <Pressable
+            onPress={() => router.back()}
+            disabled={isSaving}
+            hitSlop={12}
+            accessibilityRole="button"
+            accessibilityState={{ disabled: isSaving }}
+            style={[styles.skip, isSaving && styles.skipDisabled]}
+          >
             <Text style={styles.skipText}>Überspringen</Text>
           </Pressable>
           <Text style={styles.title}>Wie war dein Lauf?</Text>
@@ -141,6 +164,11 @@ export default function CheckinScreen() {
               <Text style={styles.buttonText}>Check-in speichern</Text>
             )}
           </Pressable>
+          {isReviewing && (
+            <Text style={styles.reviewing} accessibilityLiveRegion="polite">
+              Dein Coach vergleicht deinen Lauf mit dem Plan …
+            </Text>
+          )}
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -168,6 +196,8 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   content: { padding: CardLayout.padding, gap: CardLayout.gap, paddingBottom: 32 },
   skip: { alignSelf: 'flex-end' },
+  skipDisabled: { opacity: 0.4 },
+  reviewing: { fontSize: 14, color: Palette.textSecondary, textAlign: 'center' },
   skipText: { fontSize: 15, color: Palette.textSecondary },
   title: { fontSize: 28, fontWeight: '700', color: Palette.teal },
   subtitle: { fontSize: 15, lineHeight: 21, color: Palette.textSecondary, marginTop: -8 },

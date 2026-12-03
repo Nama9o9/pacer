@@ -7,13 +7,21 @@
  * bewertet sie selbst. Hier gibt es keine Bewertung („gut/zu viel“) und
  * keine Schwellwerte.
  */
-import { LOCATION_LABELS, SESSION_STATUS_LABELS, SESSION_TYPE_LABELS, WEEKDAY_NAMES } from '../labels.ts';
+import {
+  LOCATION_LABELS,
+  REVIEW_ACTION_LABELS,
+  REVIEW_CHANGE_LABELS,
+  REVIEW_STATUS_LABELS,
+  SESSION_STATUS_LABELS,
+  SESSION_TYPE_LABELS,
+  WEEKDAY_NAMES,
+} from '../labels.ts';
 import { DEFAULT_TIME_ZONE, localDateOf } from '../metrics/dates.ts';
 import type { IsoDate } from '../metrics/types.ts';
 import { addDays, daysBetween, isoWeekdayOf } from '../plan/facts.ts';
 import { toDayNumber } from '../metrics/dates.ts';
 import { formatDistanceDiff, formatDuration, formatKm, formatPace, formatPaceOffset } from './format.ts';
-import { CHAT_MAX_RECENT_RUNS, CHAT_RECENT_RUN_DAYS } from './limits.ts';
+import { CHAT_MAX_RECENT_RUNS, CHAT_MAX_REVIEWS, CHAT_RECENT_RUN_DAYS } from './limits.ts';
 import type { ChatInput } from './types.ts';
 
 type Run = ChatInput['runs'][number];
@@ -138,6 +146,31 @@ function planContext(plan: NonNullable<ChatInput['plan']>, runs: readonly Run[],
 }
 
 /**
+ * Eigene Rückmeldungen des Coachs nach Check-ins, neueste zuerst, damit er im Chat
+ * erklären kann, was er vorgeschlagen hat und was der Läufer daraus gemacht hat.
+ */
+function reviewsContext(reviews: ChatInput['reviews']) {
+  return [...reviews]
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .slice(0, CHAT_MAX_REVIEWS)
+    .map((review) => {
+      const date = localDateOf(review.createdAt, DEFAULT_TIME_ZONE);
+      return {
+        datum: date,
+        wochentag: weekdayOf(date),
+        art: REVIEW_ACTION_LABELS[review.action] ?? review.action,
+        status: review.status && (REVIEW_STATUS_LABELS[review.status] ?? review.status),
+        nachricht: review.message,
+        aenderungen: review.changes.map((change) => ({
+          datum: change.date,
+          wochentag: weekdayOf(change.date),
+          aenderung: REVIEW_CHANGE_LABELS[change.change] ?? change.change,
+        })),
+      };
+    });
+}
+
+/**
  * Kontext für die System-Instruktion des Coachs.
  * Fehlende Teile (kein Ziel, kein Plan, keine Läufe) werden zu null bzw. leeren Listen.
  */
@@ -185,6 +218,7 @@ export function buildChatContext(input: ChatInput) {
       staerke0bis10: pain.level,
       quelle: pain.source === 'checkin' ? 'Check-in nach einem Lauf' : 'Onboarding',
     })),
+    deineRueckmeldungenNachCheckins: reviewsContext(input.reviews),
   };
 }
 

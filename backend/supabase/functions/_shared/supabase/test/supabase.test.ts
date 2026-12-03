@@ -191,3 +191,33 @@ Deno.test('createAiWriter: Fehler im RPC wird mit Code gemeldet', async () => {
     'P0001',
   );
 });
+
+Deno.test('createAiWriter: savePlanReview ruft den RPC mit der userId aus dem Token auf', async () => {
+  const { client, rpcs } = fakeAdminClient();
+  const writer = createAiWriter(client, USER_ID);
+
+  const reviewId = await writer.savePlanReview({
+    trainingPlanId: 'plan-1',
+    checkinId: 'checkin-1',
+    action: 'give_tip',
+    message: 'Gönn dir morgen etwas Ruhe.',
+    changes: [],
+    promptVersion: 'review-v1',
+    model: 'gemini-test',
+  });
+
+  assertEquals(reviewId, 'plan-123');
+  assertEquals(rpcs, [{
+    name: 'save_plan_review',
+    args: {
+      p_user_id: USER_ID,
+      p_training_plan_id: 'plan-1',
+      p_checkin_id: 'checkin-1',
+      p_action: 'give_tip',
+      p_message: 'Gönn dir morgen etwas Ruhe.',
+      p_changes: [],
+      p_prompt_version: 'review-v1',
+      p_ai_model: 'gemini-test',
+    },
+  }]);
+});

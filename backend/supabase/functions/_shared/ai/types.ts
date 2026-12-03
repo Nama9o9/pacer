@@ -32,6 +32,11 @@ export type GeminiOptions = {
   responseSchema?: z.ZodType;
   /** Function Calling; nicht zusammen mit responseSchema verwenden */
   functionDeclarations?: FunctionDeclaration[];
+  /**
+   * Nur mit functionDeclarations: AUTO (Standard von Gemini) lässt auch
+   * Textantworten zu, ANY erzwingt mindestens einen Funktionsaufruf.
+   */
+  functionCallingMode?: 'AUTO' | 'ANY';
   /** Ohne Angabe gilt der Standard des Modells */
   thinkingLevel?: ThinkingLevel;
   /** Timeout pro Versuch in Millisekunden */

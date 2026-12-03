@@ -426,3 +426,9 @@ entrypoint = "./functions/generate-plan/index.ts"
 enabled = true
 verify_jwt = true
 entrypoint = "./functions/coach-chat/index.ts"
+
+# Ist-Soll-Bewertung nach einem Check-in; nur mit gültigem JWT erreichbar
+[functions.review-plan]
+enabled = true
+verify_jwt = true
+entrypoint = "./functions/review-plan/index.ts"

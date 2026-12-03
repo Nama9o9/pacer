@@ -2,7 +2,8 @@ import { describeSaveError } from '@/utils/activities';
 import type { SaveCheckinArgs } from '@/utils/checkin';
 import { supabase } from '@/utils/supabase';
 
-export type SaveCheckinResult = { ok: true } | { ok: false; message: string };
+/** checkinId wird für die Auswertung durch den Coach gebraucht (review-plan) */
+export type SaveCheckinResult = { ok: true; checkinId: string } | { ok: false; message: string };
 
 /** Duplikat-Fehler: Für diesen Lauf gibt es schon einen Check-in */
 const UNIQUE_VIOLATION = '23505';
@@ -13,8 +14,8 @@ const UNIQUE_VIOLATION = '23505';
  */
 export async function saveCheckin(args: SaveCheckinArgs): Promise<SaveCheckinResult> {
   try {
-    const { error } = await supabase.rpc('save_checkin', args);
-    if (!error) return { ok: true };
+    const { data, error } = await supabase.rpc('save_checkin', args);
+    if (!error) return { ok: true, checkinId: data };
     if (error.code === UNIQUE_VIOLATION) {
       return { ok: false, message: 'Für diesen Lauf hast du schon einen Check-in gespeichert.' };
     }

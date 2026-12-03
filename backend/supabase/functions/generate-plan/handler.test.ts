@@ -68,6 +68,7 @@ function setup({ responses = [VALID_PLAN], recentRequests = 0, loaded = LOADED, 
       saved.push({ goalId, payload, meta });
       return Promise.resolve('plan-123');
     },
+    savePlanReview: () => Promise.reject(new Error('nicht erwartet')),
   };
 
   const deps: GeneratePlanDeps = {

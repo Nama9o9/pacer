@@ -1,7 +1,7 @@
 import { assertEquals } from '@std/assert';
 import { z } from 'zod';
 
-import { toGeminiJsonSchema } from '../request.ts';
+import { buildRequestBody, toGeminiJsonSchema } from '../request.ts';
 
 Deno.test('toGeminiJsonSchema: entfernt $schema, pattern, Längen, Array-Grenzen und sichere Ganzzahl-Grenzen', () => {
   const schema = z.object({
@@ -37,4 +37,18 @@ Deno.test('toGeminiJsonSchema: Eigenschaften mit reservierten Namen bleiben erha
   const result = toGeminiJsonSchema(z.object({ pattern: z.string(), type: z.string() }));
 
   assertEquals(Object.keys(result.properties as object), ['pattern', 'type']);
+});
+
+Deno.test('buildRequestBody: functionCallingMode setzt toolConfig, ohne Angabe fehlt es', () => {
+  const base = {
+    label: 'test',
+    systemInstruction: 'System',
+    messages: [{ role: 'user' as const, content: 'Hallo' }],
+    functionDeclarations: [{ name: 'no_action', description: 'Nichts tun', parameters: z.object({ text: z.string() }) }],
+  };
+
+  assertEquals(buildRequestBody({ ...base, functionCallingMode: 'ANY' }).toolConfig, {
+    functionCallingConfig: { mode: 'ANY' },
+  });
+  assertEquals(buildRequestBody(base).toolConfig, undefined);
 });

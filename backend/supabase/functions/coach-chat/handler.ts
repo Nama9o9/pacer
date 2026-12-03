@@ -9,6 +9,9 @@
  *
  * Ohne conversation_id beginnt eine neue Unterhaltung; sie wird erst nach der
  * Antwort von Gemini angelegt, damit keine leeren Chats entstehen.
+ * Mit plan_review_id (Frage zu einem Tipp auf „Heute“) beginnt der neue Chat
+ * mit dieser Rückmeldung als erster Nachricht des Coachs. Inhaltlich kennt der
+ * Coach seine letzten Rückmeldungen ohnehin aus dem Kontext.
  *
  * Gespeichert wird nur, wenn Gemini geantwortet hat. So enthält der Verlauf
  * nie eine Frage ohne Antwort; die App behält die Nachricht im Eingabefeld.
@@ -30,6 +33,7 @@ import {
   CHAT_PAIN_WINDOW_DAYS,
   CHAT_PROMPT_VERSION,
   CHAT_RECENT_RUN_DAYS,
+  CHAT_REVIEW_DAYS,
   CHAT_TIMEOUT_MS,
 } from '../_shared/chat/mod.ts';
 import { errorResponse, handleCorsPreflight, HttpError, jsonResponse } from '../_shared/http/mod.ts';
@@ -41,8 +45,14 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 /** Obergrenze der Datenbank für coach_messages.content */
 const MAX_STORED_CHARS = 4000;
 
-/** Request-Body: die Nachricht und optional die Unterhaltung (ohne: neuer Chat) */
-const BODY_SCHEMA = z.object({ message: z.string(), conversation_id: z.uuid().optional() }).strict();
+/**
+ * Request-Body: die Nachricht und optional die Unterhaltung (ohne: neuer Chat)
+ * oder die Rückmeldung des Coachs, mit der ein neuer Chat beginnt (nicht beides)
+ */
+const BODY_SCHEMA = z
+  .object({ message: z.string(), conversation_id: z.uuid().optional(), plan_review_id: z.uuid().optional() })
+  .strict()
+  .refine((body) => !(body.conversation_id && body.plan_review_id));
 
 export type CoachChatDeps = {
   /** Aktuelle Zeit in ms; einzige Zeitquelle der Function */
@@ -55,7 +65,9 @@ export type CoachChatDeps = {
 };
 
 /** Liest und prüft den Body; leere oder zu lange Nachricht → MESSAGE_INVALID */
-async function readBody(req: Request): Promise<{ message: string; conversationId: string | null }> {
+async function readBody(
+  req: Request,
+): Promise<{ message: string; conversationId: string | null; planReviewId: string | null }> {
   let json: unknown;
   try {
     json = await req.json();
@@ -64,13 +76,16 @@ async function readBody(req: Request): Promise<{ message: string; conversationId
   }
   const result = BODY_SCHEMA.safeParse(json);
   if (!result.success) {
-    throw new HttpError('BAD_REQUEST', 'Body darf nur message (Text) und conversation_id (UUID) enthalten.');
+    throw new HttpError(
+      'BAD_REQUEST',
+      'Body darf nur message (Text) und entweder conversation_id oder plan_review_id (UUID) enthalten.',
+    );
   }
   const message = result.data.message.trim();
   if (message.length === 0 || message.length > CHAT_MAX_MESSAGE_CHARS) {
     throw new HttpError('MESSAGE_INVALID', `Nachricht mit ${message.length} Zeichen.`);
   }
-  return { message, conversationId: result.data.conversation_id ?? null };
+  return { message, conversationId: result.data.conversation_id ?? null, planReviewId: result.data.plan_review_id ?? null };
 }
 
 function errorCodeOf(error: unknown): string {
@@ -107,7 +122,7 @@ export function createCoachChatHandler(deps: CoachChatDeps): (req: Request) => P
       if (req.method !== 'POST') throw new HttpError('METHOD_NOT_ALLOWED');
 
       const { userId, supabase } = await deps.authenticate(req);
-      const { message, conversationId } = await readBody(req);
+      const { message, conversationId, planReviewId } = await readBody(req);
       const requestMs = deps.now();
       const today = localDateOf(new Date(requestMs).toISOString(), DEFAULT_TIME_ZONE);
       const reader = deps.createReader(supabase);
@@ -120,10 +135,15 @@ export function createCoachChatHandler(deps: CoachChatDeps): (req: Request) => P
       const existing = conversationId ? await reader.findConversation(conversationId) : null;
       if (conversationId && !existing) throw new HttpError('CONVERSATION_NOT_FOUND');
 
+      // Frage zu einer Rückmeldung: muss dem User gehören (RLS), sonst REVIEW_NOT_FOUND
+      const review = planReviewId ? await reader.findPlanReview(planReviewId) : null;
+      if (planReviewId && !review) throw new HttpError('REVIEW_NOT_FOUND');
+
       const [input, stored] = await Promise.all([
         reader.loadChatInput(
           new Date(requestMs - CHAT_RECENT_RUN_DAYS * DAY_MS).toISOString(),
           new Date(requestMs - CHAT_PAIN_WINDOW_DAYS * DAY_MS).toISOString(),
+          new Date(requestMs - CHAT_REVIEW_DAYS * DAY_MS).toISOString(),
         ),
         existing ? reader.loadHistory(existing.coach_conversation_id, CHAT_HISTORY_MESSAGES) : Promise.resolve([]),
       ]);
@@ -148,7 +168,12 @@ export function createCoachChatHandler(deps: CoachChatDeps): (req: Request) => P
         // Eigene Zeitstempel, damit die Reihenfolge Frage → Antwort eindeutig ist
         const answeredMs = Math.max(deps.now(), requestMs + 1);
         const conversationColumn = { coach_conversation_id: conversation.coach_conversation_id };
+        // Rückmeldung zuerst, mit ihrem eigenen Zeitpunkt: So steht sie oben im Chat
+        const reviewMessage = review
+          ? [{ ...conversationColumn, role: 'assistant', content: review.message, created_at: review.created_at }]
+          : [];
         const saved = await writer.insert('coach_messages', [
+          ...reviewMessage,
           { ...conversationColumn, role: 'user', content: message, created_at: new Date(requestMs).toISOString() },
           { ...conversationColumn, role: 'assistant', content: reply, created_at: new Date(answeredMs).toISOString() },
         ]);

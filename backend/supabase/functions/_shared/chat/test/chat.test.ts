@@ -36,7 +36,20 @@ const INPUT: ChatInput = {
     { startedAt: '2026-11-08T09:00:00Z', distanceM: 6000, durationS: 2400, checkin: null },
   ],
   pains: [{ location: 'knee_right', level: 3, source: 'checkin' }],
+  reviews: [],
 };
+
+/** Rückmeldung des Coachs nach einem Check-in, wie sie aus plan_reviews kommt */
+function makeReview(overrides: Partial<ChatInput['reviews'][number]> = {}): ChatInput['reviews'][number] {
+  return {
+    createdAt: '2026-11-24T17:45:00Z',
+    action: 'give_tip',
+    status: null,
+    message: 'Dein Knie hat gezwickt. Lauf am Samstag lieber etwas ruhiger und achte darauf, ob es besser wird.',
+    changes: [],
+    ...overrides,
+  };
+}
 
 // ---------------------------------------------------------------------
 // Formatierung
@@ -152,12 +165,59 @@ Deno.test('buildChatContext: letzte Läufe der 14 Tage mit Check-in, Beschwerden
 });
 
 Deno.test('buildChatContext: ohne Plan, Ziel und Läufe gibt es null bzw. leere Listen', () => {
-  const context = buildChatContext({ today: '2026-11-25', goal: null, baseline: null, plan: null, runs: [], pains: [] });
+  const context = buildChatContext({
+    today: '2026-11-25',
+    goal: null,
+    baseline: null,
+    plan: null,
+    runs: [],
+    pains: [],
+    reviews: [],
+  });
 
   assertEquals(context.plan, null);
+  assertEquals(context.deineRueckmeldungenNachCheckins, []);
   assertEquals(context.ziel, null);
   assertEquals(context.letzteLaeufe, []);
   assertEquals(context.beschwerden, []);
+});
+
+Deno.test('buildChatContext: Rückmeldungen des Coachs mit Datum, Art, Status und Änderungen', () => {
+  const proposal = makeReview({
+    createdAt: '2026-11-24T18:00:00Z',
+    action: 'adjust_plan',
+    status: 'pending',
+    message: 'Ich würde den langen Lauf am Samstag etwas kürzen.',
+    changes: [{ date: '2026-11-28', change: 'kuerzen_leicht' }],
+  });
+
+  const context = buildChatContext({ ...INPUT, reviews: [proposal] });
+
+  assertEquals(context.deineRueckmeldungenNachCheckins, [{
+    datum: '2026-11-24',
+    wochentag: 'Di',
+    art: 'Vorschlag, den Plan zu ändern',
+    status: 'offen, der Läufer hat noch nicht entschieden',
+    nachricht: 'Ich würde den langen Lauf am Samstag etwas kürzen.',
+    aenderungen: [{ datum: '2026-11-28', wochentag: 'Sa', aenderung: 'etwas kürzer' }],
+  }]);
+});
+
+Deno.test('buildChatContext: Rückmeldungen neueste zuerst, höchstens drei', () => {
+  const reviews = ['2026-11-20T18:00:00Z', '2026-11-24T18:00:00Z', '2026-11-21T18:00:00Z', '2026-11-22T18:00:00Z']
+    .map((createdAt) => makeReview({ createdAt }));
+
+  const context = buildChatContext({ ...INPUT, reviews });
+
+  assertEquals(context.deineRueckmeldungenNachCheckins.map((review) => review.datum), ['2026-11-24', '2026-11-22', '2026-11-21']);
+  // Ein Tipp hat keinen Status
+  assertEquals(context.deineRueckmeldungenNachCheckins[0].status, null);
+});
+
+Deno.test('buildChatContext: Rückmeldung kurz nach Mitternacht zählt zum Berliner Datum', () => {
+  const context = buildChatContext({ ...INPUT, reviews: [makeReview({ createdAt: '2026-11-24T23:30:00Z' })] });
+
+  assertEquals(context.deineRueckmeldungenNachCheckins[0].datum, '2026-11-25');
 });
 
 // ---------------------------------------------------------------------
@@ -201,6 +261,7 @@ Deno.test('Prompt: Pflichtregeln enthalten, Kontext ohne IDs angehängt', () => 
   assert(CHAT_SYSTEM_INSTRUCTION.includes('ärztlich abklären'));
   assert(CHAT_SYSTEM_INSTRUCTION.includes('rechne nichts selbst um'));
   assert(CHAT_SYSTEM_INSTRUCTION.includes('Trainingsplan nicht selbst ändern'));
+  assert(CHAT_SYSTEM_INSTRUCTION.includes('deineRueckmeldungenNachCheckins'));
 
   const instruction = buildChatSystemInstruction(buildChatContext(INPUT));
   assert(instruction.includes('"istUmfangBisHeute": "4,3 km"'));

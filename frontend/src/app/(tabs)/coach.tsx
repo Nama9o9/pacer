@@ -24,11 +24,14 @@ import { CHAT_MAX_MESSAGE_CHARS, CHAT_SUGGESTIONS, formatMessageTime, type ChatM
  * Beim Öffnen der App startet ein neuer Chat; „Neu“ startet jederzeit einen
  * leeren, „Chats“ zeigt alle bisherigen (umbenennen, löschen). Der Coach kennt in jedem Chat Ziel, Plan und
  * letzte Läufe (Kontext baut die Edge Function coach-chat).
+ * Mit ?ask=…&review=…&tip=… (aus dem Popup der Coach-Karte auf „Heute“) startet ein neuer Chat,
+ * der mit dem Tipp des Coachs beginnt, gefolgt von der Frage. Der Tipp steht sofort da,
+ * nicht erst nach der Antwort.
  */
 export default function CoachScreen() {
   const chat = useCoachChat();
   const { openConversationById, refresh } = chat;
-  const params = useLocalSearchParams<{ conversation?: string }>();
+  const params = useLocalSearchParams<{ conversation?: string; ask?: string; review?: string; tip?: string }>();
   const [draft, setDraft] = useState('');
   const listRef = useRef<FlatList<ChatMessage>>(null);
 
@@ -40,6 +43,20 @@ export default function CoachScreen() {
       router.setParams({ conversation: undefined });
     }
   }, [params.conversation, openConversationById]);
+
+  // Frage aus dem Popup der Coach-Karte: neuer Chat, Frage gleich senden
+  useEffect(() => {
+    if (!params.ask) return;
+    const question = params.ask;
+    const intro = params.review && params.tip ? { planReviewId: params.review, message: params.tip } : null;
+    // Parameter zurücksetzen, damit die Frage nicht ein zweites Mal gesendet wird
+    router.setParams({ ask: undefined, review: undefined, tip: undefined });
+    if (intro) chat.startWithIntro(intro);
+    else void chat.openConversation(null);
+    void handleSend(question);
+    // Nur auf eine neue Frage reagieren; handleSend ändert sich mit jedem Render
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [params.ask]);
 
   useFocusEffect(
     useCallback(() => {
@@ -73,7 +90,7 @@ export default function CoachScreen() {
   }
 
   const now = new Date();
-  const isEmpty = chat.state.kind === 'ready' && chat.messages.length === 0 && !chat.pending;
+  const isEmpty = chat.state.kind === 'ready' && chat.messages.length === 0 && !chat.pending && !chat.intro;
 
   return (
     // Unten kein Safe-Area-Abstand: Die Tab-Leiste liegt darunter und übernimmt den Rand
@@ -136,6 +153,8 @@ export default function CoachScreen() {
             renderItem={({ item }) => (
               <MessageBubble role={item.role} content={item.content} time={formatMessageTime(item.created_at, now)} />
             )}
+            // Tipp, mit dem der neue Chat beginnt: sofort sichtbar, bis er gespeichert zurückkommt
+            ListHeaderComponent={chat.intro ? <MessageBubble role="assistant" content={chat.intro.message} /> : undefined}
             ListFooterComponent={
               chat.pending ? (
                 <View>
