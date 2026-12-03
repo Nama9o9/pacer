@@ -41,7 +41,7 @@ export default function PlanScreen() {
 
   return (
     <PlanScreenLayout title="Trainingsplan" onBack={() => router.back()}>
-      <PlanOverview plan={plan.plan} today={toIsoDate(new Date())} />
+      <PlanOverview plan={plan.plan} runs={plan.runs} today={toIsoDate(new Date())} />
       <PlanButton label="Neuen Plan erstellen" variant="secondary" onPress={() => router.push('/plan/create')} />
     </PlanScreenLayout>
   );
