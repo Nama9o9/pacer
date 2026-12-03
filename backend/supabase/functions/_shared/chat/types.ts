@@ -31,4 +31,13 @@ export type ChatInput = {
     checkin: { rpe: number; mood: number; motivation: number; note: string | null } | null;
   }[];
   pains: { location: string; level: number; source: 'onboarding' | 'checkin' }[];
+  /** Letzte Rückmeldungen des Coachs nach Check-ins (Tabelle plan_reviews), neueste zuerst */
+  reviews: {
+    createdAt: string;
+    action: string;
+    /** nur bei Vorschlägen (adjust_plan), sonst null */
+    status: string | null;
+    message: string;
+    changes: { date: IsoDate; change: string }[];
+  }[];
 };

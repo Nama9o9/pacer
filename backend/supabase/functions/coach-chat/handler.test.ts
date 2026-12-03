@@ -18,6 +18,13 @@ const INPUT: Omit<ChatInput, 'today'> = {
   plan: null,
   runs: [{ startedAt: '2026-11-24T17:00:00Z', distanceM: 4300, durationS: 1849, checkin: null }],
   pains: [],
+  reviews: [{
+    createdAt: '2026-11-24T17:45:00Z',
+    action: 'give_tip',
+    status: null,
+    message: 'Lauf am Samstag ruhig an, dein Tempolauf war sehr hart.',
+    changes: [],
+  }],
 };
 
 const HISTORY: StoredMessage[] = [
@@ -40,11 +47,28 @@ function geminiResult(text: string): GeminiResult {
 const CONVERSATION_ID = '20000000-0000-4000-8000-000000000001';
 const CONVERSATION = { coach_conversation_id: CONVERSATION_ID, title: 'Danke für den Plan' };
 
-type Setup = { reply?: string | Error; recentRequests?: number; conversation?: typeof CONVERSATION | null };
+const PLAN_REVIEW_ID = '30000000-0000-4000-8000-000000000001';
+/** Tipp des Coachs nach dem Check-in am Dienstagabend */
+const PLAN_REVIEW = {
+  plan_review_id: PLAN_REVIEW_ID,
+  message: 'Dein Tempolauf war mit RPE 9 sehr hart. Lauf am Samstag ruhig an.',
+  created_at: '2026-11-24T17:45:00+00:00',
+};
+
+type Setup = {
+  reply?: string | Error;
+  recentRequests?: number;
+  conversation?: typeof CONVERSATION | null;
+  review?: typeof PLAN_REVIEW | null;
+};
 
 function setup(
-  { reply = 'Dein Lauf am Dienstag lag genau im Plan. Weiter so!', recentRequests = 0, conversation = CONVERSATION }:
-    Setup = {},
+  {
+    reply = 'Dein Lauf am Dienstag lag genau im Plan. Weiter so!',
+    recentRequests = 0,
+    conversation = CONVERSATION,
+    review = PLAN_REVIEW,
+  }: Setup = {},
 ) {
   const geminiCalls: GeminiOptions[] = [];
   const inserts: { table: string; rows: Record<string, unknown>[] }[] = [];
@@ -65,6 +89,10 @@ function setup(
       readerCalls.push(['history', id, limit]);
       return Promise.resolve(structuredClone(HISTORY));
     },
+    findPlanReview: (id) => {
+      readerCalls.push(['review', id]);
+      return Promise.resolve(review && id === review.plan_review_id ? { message: review.message, created_at: review.created_at } : null);
+    },
     loadChatInput: (...args) => {
       readerCalls.push(['input', ...args]);
       return Promise.resolve(structuredClone(INPUT));
@@ -78,6 +106,7 @@ function setup(
       return Promise.resolve(rows.map((row, index) => ({ [idColumn]: `${table}-${index + 1}`, ...row })));
     },
     saveGeneratedPlan: () => Promise.reject(new Error('nicht erwartet')),
+    savePlanReview: () => Promise.reject(new Error('nicht erwartet')),
   };
 
   const deps: CoachChatDeps = {
@@ -161,6 +190,39 @@ Deno.test('coach-chat: ohne conversation_id → neuer Chat mit Titel aus der Fra
   assertFalse(readerCalls.some((entry) => entry[0] === 'history'));
 });
 
+Deno.test('coach-chat: Frage zu einer Rückmeldung → neuer Chat beginnt mit dem Tipp, dann Frage und Antwort', async () => {
+  const { handler, inserts, readerCalls } = setup();
+
+  const response = await handler(post({ message: 'Warum soll ich ruhig anlaufen?', plan_review_id: PLAN_REVIEW_ID }));
+
+  assertEquals(response.status, 200);
+  const body = await response.json();
+  assertEquals(body.conversation.title, 'Warum soll ich ruhig anlaufen?');
+  assertEquals(
+    body.messages.map((message: { role: string; content: string }) => [message.role, message.content]),
+    [
+      ['assistant', 'Dein Tempolauf war mit RPE 9 sehr hart. Lauf am Samstag ruhig an.'],
+      ['user', 'Warum soll ich ruhig anlaufen?'],
+      ['assistant', 'Dein Lauf am Dienstag lag genau im Plan. Weiter so!'],
+    ],
+  );
+  // Der Tipp behält seinen Zeitpunkt und steht damit oben im Chat
+  assertEquals(messagesOf(inserts)[0].rows[0].created_at, '2026-11-24T17:45:00+00:00');
+  assertEquals(messagesOf(inserts)[0].rows.map((row) => row.coach_conversation_id), Array(3).fill('coach_conversations-1'));
+  assert(readerCalls.some((entry) => entry[0] === 'review' && entry[1] === PLAN_REVIEW_ID));
+});
+
+Deno.test('coach-chat: fremde oder unbekannte Rückmeldung → REVIEW_NOT_FOUND, Gemini wird nicht aufgerufen', async () => {
+  const { handler, geminiCalls, inserts } = setup({ review: null });
+
+  const response = await handler(post({ message: 'Warum?', plan_review_id: PLAN_REVIEW_ID }));
+
+  assertEquals(response.status, 404);
+  assertEquals((await response.json()).error.code, 'REVIEW_NOT_FOUND');
+  assertEquals(geminiCalls.length, 0);
+  assertEquals(inserts, []);
+});
+
 Deno.test('coach-chat: fremder oder gelöschter Chat → CONVERSATION_NOT_FOUND, Gemini wird nicht aufgerufen', async () => {
   const { handler, geminiCalls } = setup({ conversation: null });
 
@@ -189,6 +251,7 @@ Deno.test('coach-chat: Gemini bekommt Kontext in der System-Instruktion und den 
   assertEquals(call.label, 'coach-chat');
   assert(call.systemInstruction.includes('"heute": "2026-11-25"'));
   assert(call.systemInstruction.includes('"distanz": "4,3 km"'));
+  assert(call.systemInstruction.includes('Lauf am Samstag ruhig an, dein Tempolauf war sehr hart.'));
   assertFalse(call.systemInstruction.includes('user-1'), 'keine User-ID im Prompt');
   assertEquals(call.messages, [
     { role: 'user', content: 'Danke für den Plan' },
@@ -196,7 +259,9 @@ Deno.test('coach-chat: Gemini bekommt Kontext in der System-Instruktion und den 
     { role: 'user', content: 'Wie lief mein Lauf gestern?' },
   ]);
   // Läufe und Beschwerden der letzten 14 Tage, Verlauf nur aus diesem Chat
+  // Rückmeldungen des Coachs der letzten 7 Tage
   assert(readerCalls.some((entry) => entry[0] === 'input' && entry[1] === '2026-11-11T10:00:00.000Z'));
+  assert(readerCalls.some((entry) => entry[0] === 'input' && entry[3] === '2026-11-18T10:00:00.000Z'));
   assert(readerCalls.some((entry) => entry[0] === 'history' && entry[1] === CONVERSATION_ID && entry[2] === 20));
 });
 
@@ -209,7 +274,7 @@ Deno.test('coach-chat: Aufruf wird in ai_requests protokolliert (ohne Nachrichte
     kind: 'chat',
     status: 'ok',
     error_code: null,
-    prompt_version: 'chat-v1',
+    prompt_version: 'chat-v2',
     ai_model: 'gemini-test-001',
     duration_ms: 1800,
     prompt_tokens: 900,
@@ -271,7 +336,15 @@ Deno.test('coach-chat: leere oder zu lange Nachricht → MESSAGE_INVALID', async
 Deno.test('coach-chat: weitere Felder oder kein JSON → BAD_REQUEST', async () => {
   const { handler } = setup();
 
-  for (const body of [{ message: 'Hallo', role: 'assistant' }, { message: 'Hallo', conversation_id: 'abc' }, 'kein json']) {
+  const bodies = [
+    { message: 'Hallo', role: 'assistant' },
+    { message: 'Hallo', conversation_id: 'abc' },
+    { message: 'Hallo', plan_review_id: 'abc' },
+    // Eine Rückmeldung kann nur einen neuen Chat beginnen
+    { message: 'Hallo', conversation_id: CONVERSATION_ID, plan_review_id: PLAN_REVIEW_ID },
+    'kein json',
+  ];
+  for (const body of bodies) {
     const response = await handler(post(body));
     assertEquals(response.status, 400);
     assertEquals((await response.json()).error.code, 'BAD_REQUEST');
@@ -310,10 +383,50 @@ Deno.test('toChatInput: Check-in als Objekt oder Liste, numeric als String, ohne
       { started_at: 'c', distance_m: 7000, duration_s: 2500, checkins: [] },
     ],
     pains: [{ location: 'calf', level: 4, checkin_id: 'c1' }],
+    reviews: [],
   });
 
   assertEquals(input.baseline?.kmPerWeek, 12.5);
   assertEquals(input.plan, null);
   assertEquals(input.runs.map((run) => run.checkin?.rpe ?? null), [5, 6, null]);
   assertEquals(input.pains, [{ location: 'calf', level: 4, source: 'checkin' }]);
+});
+
+Deno.test('toChatInput: Rückmeldungen des Coachs mit Änderungen aus jsonb, falsche Einträge fallen weg', () => {
+  const input = toChatInput({
+    goal: null,
+    baseline: null,
+    phases: null,
+    sessions: null,
+    runs: [],
+    pains: [],
+    reviews: [{
+      action: 'adjust_plan',
+      status: 'accepted',
+      message: 'Ich kürze den langen Lauf am Samstag.',
+      changes: [
+        { plan_session_id: 's1', session_date: '2026-11-28', change: 'kuerzen_leicht', before: {}, after: {} },
+        { session_date: 42 },
+        'kaputt',
+      ],
+      created_at: '2026-11-24T18:00:00Z',
+    }, {
+      action: 'no_action',
+      status: null,
+      message: 'Alles im Rahmen.',
+      changes: null,
+      created_at: '2026-11-23T18:00:00Z',
+    }],
+  });
+
+  assertEquals(input.reviews, [
+    {
+      createdAt: '2026-11-24T18:00:00Z',
+      action: 'adjust_plan',
+      status: 'accepted',
+      message: 'Ich kürze den langen Lauf am Samstag.',
+      changes: [{ date: '2026-11-28', change: 'kuerzen_leicht' }],
+    },
+    { createdAt: '2026-11-23T18:00:00Z', action: 'no_action', status: null, message: 'Alles im Rahmen.', changes: [] },
+  ]);
 });

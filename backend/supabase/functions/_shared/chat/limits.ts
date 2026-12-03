@@ -16,6 +16,10 @@ export const CHAT_MAX_MESSAGE_CHARS = 1000;
 export const CHAT_RECENT_RUN_DAYS = 14;
 export const CHAT_MAX_RECENT_RUNS = 10;
 
+/** Rückmeldungen des Coachs (plan_reviews) der letzten 7 Tage gehen in den Kontext, höchstens 3 */
+export const CHAT_REVIEW_DAYS = 7;
+export const CHAT_MAX_REVIEWS = 3;
+
 /** Beschwerden aus Check-ins zählen, wenn sie höchstens so alt sind */
 export const CHAT_PAIN_WINDOW_DAYS = 14;
 

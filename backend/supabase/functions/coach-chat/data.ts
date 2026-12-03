@@ -4,7 +4,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 
-import type { ChatInput, StoredMessage } from '../_shared/chat/mod.ts';
+import { CHAT_MAX_REVIEWS, type ChatInput, type StoredMessage } from '../_shared/chat/mod.ts';
 import { loadRecentPains, type PainRow } from '../_shared/supabase/pains.ts';
 
 export type ChatReader = {
@@ -12,10 +12,15 @@ export type ChatReader = {
   countChatRequestsSince(sinceIso: string): Promise<number>;
   /** Unterhaltung des Users (RLS), null wenn es sie nicht gibt oder sie einem anderen gehört */
   findConversation(conversationId: string): Promise<{ coach_conversation_id: string; title: string } | null>;
+  /** Rückmeldung des Coachs (RLS), null wenn es sie nicht gibt oder sie einem anderen gehört */
+  findPlanReview(planReviewId: string): Promise<{ message: string; created_at: string } | null>;
   /** Die letzten limit Nachrichten einer Unterhaltung (neueste zuerst) */
   loadHistory(conversationId: string, limit: number): Promise<StoredMessage[]>;
-  /** Ziel, Baseline, aktiver Plan, Läufe mit Check-ins und Beschwerden; fehlende Teile sind null bzw. leer */
-  loadChatInput(runsSinceIso: string, painSinceIso: string): Promise<Omit<ChatInput, 'today'>>;
+  /**
+   * Ziel, Baseline, aktiver Plan, Läufe mit Check-ins, Beschwerden und Rückmeldungen des Coachs;
+   * fehlende Teile sind null bzw. leer
+   */
+  loadChatInput(runsSinceIso: string, painSinceIso: string, reviewsSinceIso: string): Promise<Omit<ChatInput, 'today'>>;
 };
 
 type GoalRow = { distance_m: number; target_time_s: number; race_date: string };
@@ -39,6 +44,18 @@ type RunRow = {
   checkins: CheckinRow | CheckinRow[] | null;
 };
 
+type ReviewRow = { action: string; status: string | null; message: string; changes: unknown; created_at: string };
+
+/** Einträge der jsonb-Spalte plan_reviews.changes → Datum und Art; Einträge mit falschem Format fallen weg */
+function toReviewChanges(changes: unknown): ChatInput['reviews'][number]['changes'] {
+  if (!Array.isArray(changes)) return [];
+  return changes.flatMap((entry) =>
+    typeof entry?.session_date === 'string' && typeof entry?.change === 'string'
+      ? [{ date: entry.session_date, change: entry.change }]
+      : []
+  );
+}
+
 /** Datenbankzeilen → ChatInput (ohne heute); reine Funktion */
 export function toChatInput(rows: {
   goal: GoalRow | null;
@@ -47,6 +64,7 @@ export function toChatInput(rows: {
   sessions: SessionRow[] | null;
   runs: RunRow[];
   pains: PainRow[];
+  reviews: ReviewRow[];
 }): Omit<ChatInput, 'today'> {
   return {
     goal: rows.goal && { distanceM: rows.goal.distance_m, targetTimeS: rows.goal.target_time_s, raceDate: rows.goal.race_date },
@@ -89,6 +107,13 @@ export function toChatInput(rows: {
       level: pain.level,
       source: pain.checkin_id ? 'checkin' : 'onboarding',
     })),
+    reviews: rows.reviews.map((review) => ({
+      createdAt: review.created_at,
+      action: review.action,
+      status: review.status,
+      message: review.message,
+      changes: toReviewChanges(review.changes),
+    })),
   };
 }
 
@@ -121,6 +146,15 @@ export function createChatReader(supabase: SupabaseClient): ChatReader {
       return check(result, 'coach_conversations') as { coach_conversation_id: string; title: string } | null;
     },
 
+    async findPlanReview(planReviewId) {
+      const result = await supabase
+        .from('plan_reviews')
+        .select('message, created_at')
+        .eq('plan_review_id', planReviewId)
+        .maybeSingle();
+      return check(result, 'plan_reviews') as { message: string; created_at: string } | null;
+    },
+
     async loadHistory(conversationId, limit) {
       const result = await supabase
         .from('coach_messages')
@@ -131,8 +165,8 @@ export function createChatReader(supabase: SupabaseClient): ChatReader {
       return (check(result, 'coach_messages') ?? []) as StoredMessage[];
     },
 
-    async loadChatInput(runsSinceIso, painSinceIso) {
-      const [goalResult, baselineResult, planResult, runsResult] = await Promise.all([
+    async loadChatInput(runsSinceIso, painSinceIso, reviewsSinceIso) {
+      const [goalResult, baselineResult, planResult, runsResult, reviewsResult] = await Promise.all([
         supabase.from('goals').select('distance_m, target_time_s, race_date').eq('is_active', true).maybeSingle(),
         supabase
           .from('baselines')
@@ -146,11 +180,18 @@ export function createChatReader(supabase: SupabaseClient): ChatReader {
           .select('started_at, distance_m, duration_s, checkins(rpe, mood, motivation, note)')
           .gte('started_at', runsSinceIso)
           .order('started_at', { ascending: false }),
+        supabase
+          .from('plan_reviews')
+          .select('action, status, message, changes, created_at')
+          .gte('created_at', reviewsSinceIso)
+          .order('created_at', { ascending: false })
+          .limit(CHAT_MAX_REVIEWS),
       ]);
       const goal = check(goalResult, 'goals') as GoalRow | null;
       const baseline = check(baselineResult, 'baselines') as BaselineRow | null;
       const plan = check(planResult, 'training_plans') as { training_plan_id: string } | null;
       const runs = (check(runsResult, 'activities') ?? []) as RunRow[];
+      const reviews = (check(reviewsResult, 'plan_reviews') ?? []) as ReviewRow[];
 
       const [phasesResult, sessionsResult, pains] = await Promise.all([
         plan
@@ -172,6 +213,7 @@ export function createChatReader(supabase: SupabaseClient): ChatReader {
         sessions: check(sessionsResult, 'plan_sessions') as SessionRow[] | null,
         runs,
         pains,
+        reviews,
       });
     },
   };
