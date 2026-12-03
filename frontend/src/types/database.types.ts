@@ -53,6 +53,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           activity_id?: string
           avg_heart_rate?: number | null
@@ -108,6 +109,7 @@ export type Database = {
           user_id: string
           violation_codes: string[]
         }
+        ComputedFields: never
         Insert: {
           ai_model?: string | null
           ai_request_id?: string
@@ -166,6 +168,7 @@ export type Database = {
           runs_per_week: number
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           available_days: number[]
           baseline_id?: string
@@ -209,6 +212,7 @@ export type Database = {
           rpe: number
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           activity_id: string
           checkin_id?: string
@@ -255,6 +259,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           coach_conversation_id?: string
           created_at?: string
@@ -291,6 +296,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           coach_conversation_id: string
           coach_message_id?: string
@@ -338,6 +344,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           distance_m: number
@@ -380,6 +387,7 @@ export type Database = {
           pain_report_id: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           baseline_id?: string | null
           checkin_id?: string | null
@@ -435,6 +443,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           end_date: string
@@ -469,6 +478,77 @@ export type Database = {
           },
         ]
       }
+      plan_reviews: {
+        Row: {
+          action: Database["public"]["Enums"]["plan_review_action"]
+          ai_model: string | null
+          changes: NonNullable<Json>
+          checkin_id: string | null
+          created_at: string
+          decided_at: string | null
+          message: string
+          plan_review_id: string
+          prompt_version: string | null
+          status: Database["public"]["Enums"]["plan_review_status"] | null
+          training_plan_id: string
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          action: Database["public"]["Enums"]["plan_review_action"]
+          ai_model?: string | null
+          changes?: NonNullable<Json>
+          checkin_id?: string | null
+          created_at?: string
+          decided_at?: string | null
+          message: string
+          plan_review_id?: string
+          prompt_version?: string | null
+          status?: Database["public"]["Enums"]["plan_review_status"] | null
+          training_plan_id: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          action?: Database["public"]["Enums"]["plan_review_action"]
+          ai_model?: string | null
+          changes?: NonNullable<Json>
+          checkin_id?: string | null
+          created_at?: string
+          decided_at?: string | null
+          message?: string
+          plan_review_id?: string
+          prompt_version?: string | null
+          status?: Database["public"]["Enums"]["plan_review_status"] | null
+          training_plan_id?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "plan_reviews_checkin_id_fkey"
+            columns: ["checkin_id"]
+            isOneToOne: true
+            referencedRelation: "checkins"
+            referencedColumns: ["checkin_id"]
+          },
+          {
+            foreignKeyName: "plan_reviews_plan_fkey"
+            columns: ["training_plan_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "training_plans"
+            referencedColumns: ["training_plan_id", "user_id"]
+          },
+          {
+            foreignKeyName: "plan_reviews_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["user_id"]
+          },
+        ]
+      }
       plan_sessions: {
         Row: {
           activity_id: string | null
@@ -487,6 +567,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           activity_id?: string | null
           created_at?: string
@@ -552,6 +633,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           display_name?: string | null
@@ -577,6 +659,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           easy_pace_s_per_km?: number | null
@@ -622,6 +705,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           activated_at?: string | null
           ai_model?: string | null
@@ -672,6 +756,10 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      accept_plan_review: {
+        Args: { p_plan_review_id: string }
+        Returns: undefined
+      }
       activate_training_plan: {
         Args: { p_training_plan_id: string }
         Returns: undefined
@@ -693,6 +781,10 @@ export type Database = {
       }
       delete_coach_conversation: {
         Args: { p_coach_conversation_id: string }
+        Returns: undefined
+      }
+      reject_plan_review: {
+        Args: { p_plan_review_id: string }
         Returns: undefined
       }
       rename_coach_conversation: {
@@ -720,6 +812,19 @@ export type Database = {
         }
         Returns: string
       }
+      save_plan_review: {
+        Args: {
+          p_action: Database["public"]["Enums"]["plan_review_action"]
+          p_ai_model: string
+          p_changes: Json
+          p_checkin_id: string
+          p_message: string
+          p_prompt_version: string
+          p_training_plan_id: string
+          p_user_id: string
+        }
+        Returns: string
+      }
       set_session_status: {
         Args: {
           p_plan_session_id: string
@@ -730,7 +835,7 @@ export type Database = {
     }
     Enums: {
       activity_source: "manual" | "strava"
-      ai_request_kind: "plan" | "chat"
+      ai_request_kind: "plan" | "chat" | "review"
       ai_request_status: "ok" | "error"
       body_location:
         | "knee_left"
@@ -745,6 +850,8 @@ export type Database = {
       chat_role: "user" | "assistant"
       fitness_level: "beginner" | "intermediate" | "advanced"
       goal_feasibility: "realistic" | "ambitious" | "unrealistic"
+      plan_review_action: "adjust_plan" | "give_tip" | "no_action"
+      plan_review_status: "pending" | "accepted" | "rejected" | "superseded"
       plan_source: "ai" | "manual"
       plan_status: "draft" | "active" | "superseded" | "discarded"
       session_status: "planned" | "completed" | "skipped"
@@ -880,7 +987,7 @@ export const Constants = {
   public: {
     Enums: {
       activity_source: ["manual", "strava"],
-      ai_request_kind: ["plan", "chat"],
+      ai_request_kind: ["plan", "chat", "review"],
       ai_request_status: ["ok", "error"],
       body_location: [
         "knee_left",
@@ -896,6 +1003,8 @@ export const Constants = {
       chat_role: ["user", "assistant"],
       fitness_level: ["beginner", "intermediate", "advanced"],
       goal_feasibility: ["realistic", "ambitious", "unrealistic"],
+      plan_review_action: ["adjust_plan", "give_tip", "no_action"],
+      plan_review_status: ["pending", "accepted", "rejected", "superseded"],
       plan_source: ["ai", "manual"],
       plan_status: ["draft", "active", "superseded", "discarded"],
       session_status: ["planned", "completed", "skipped"],
